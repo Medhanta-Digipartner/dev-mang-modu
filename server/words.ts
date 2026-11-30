@@ -8,22 +8,21 @@ const parts = (d: Date) => {
   const p = Object.fromEntries(new Intl.DateTimeFormat('en-GB', {
     timeZone: PLANT_TZ, year: 'numeric', month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
   }).formatToParts(d).map((x) => [x.type, x.value]));
-  return { day: Number(p.day), month: MONTHS[Number(p.month) - 1]!, year: p.year!, time: `${p.hour}:${p.minute}` };
+  return { day: Number(p.day), month: MONTHS[Number(p.month) - 1]!, year: p.year!, time: `${p.hour === '24' ? '00' : p.hour}:${p.minute}` };
 };
 
 const DAY_ONLY = /^\d{4}-\d{2}-\d{2}$/;
 
-// One instant in plant time, 24-hour, to the minute (suite rule, as TrueBatch's plantClock): on screens
-// "20 Nov, 21:21 IST", the year only when it is not this year; `full` (PDFs, printed copies): always the year,
-// "20 Nov 2026, 21:21 IST".
-export function plantDateTime(d: Date | string | null | undefined, full = true, now: Date = new Date()): string {
+// One instant in plant time, 24-hour, to the minute, the suite's one standard (display round 1201) on screens and PDFs
+// alike: "20 Nov 2026, 21:21 IST", always with the year. `full` and `now` are kept for older callers and no longer
+// change anything.
+export function plantDateTime(d: Date | string | null | undefined, _full = true, _now?: Date): string {
   if (d === null || d === undefined || d === '') return '—';
   if (typeof d === 'string' && DAY_ONLY.test(d)) return plantDay(d);
   const x = new Date(d);
   if (Number.isNaN(x.getTime())) return String(d);
   const p = parts(x);
-  const year = full || p.year !== parts(now).year ? ` ${p.year}` : '';
-  return `${p.day} ${p.month}${year}, ${p.time} IST`;
+  return `${p.day} ${p.month} ${p.year}, ${p.time} IST`;
 }
 
 // "20 Nov 2026". A plain YYYY-MM-DD is that plant day; a timestamp is shown as its plant day.
@@ -122,7 +121,7 @@ function scalar(key: string, v: unknown, full: boolean): string {
 }
 
 // An old or new value in a history line, in words: {"step":"classification"} -> "Status: Awaiting classification".
-// `full`: times with the year (PDFs); screens pass false.
+// `full` is kept for older callers: times always carry the year now (display round 1201).
 export function valueWords(v: unknown, key = '', full = true): string {
   if (v === null || v === undefined) return '';
   if (Array.isArray(v)) return v.length ? v.map((x) => valueWords(x, key, full)).join('; ') : '—';

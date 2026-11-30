@@ -3,11 +3,17 @@ import { actionWords, oosRoomArea, oosWhat, plantDateTime, plantDay, valueWords 
 
 // Display round 20 Nov 2026: one date style, plain words in history lines.
 describe('words on screens and PDFs', () => {
-  it('screens: "20 Nov, 21:21 IST", the year only when it is not this year', () => {
+  it('display round 1201: screens and PDFs alike "20 Nov 2026, 21:21 IST", always with the year', () => {
     const now = new Date('2026-11-21T10:00:00Z');
-    expect(plantDateTime('2026-11-20T15:51:30Z', false, now)).toBe('20 Nov, 21:21 IST');
+    expect(plantDateTime('2026-11-20T15:51:30Z', false, now)).toBe('20 Nov 2026, 21:21 IST');
     expect(plantDateTime('2025-11-20T15:51:30Z', false, now)).toBe('20 Nov 2025, 21:21 IST');
-    expect(valueWords({ eventAt: '2026-11-20T15:51:00Z' }, '', false)).toMatch(/^Event time: 20 Nov(?: 2026)?, 21:21 IST$/);
+    expect(valueWords({ eventAt: '2026-11-20T15:51:00Z' }, '', false)).toBe('Event time: 20 Nov 2026, 21:21 IST');
+    expect(plantDateTime('2026-11-29T19:09:00Z')).toBe('30 Nov 2026, 00:39 IST');     // midnight hour is 00, never 12 am
+    expect(plantDateTime('2026-09-04T03:35:00Z')).toBe('4 Sep 2026, 09:05 IST');      // Sep, never Sept; no leading zero
+    expect(plantDateTime(new Date('2026-12-31T18:30:00Z'))).toBe('1 Jan 2027, 00:00 IST');   // UTC 18:30 rolls to the next IST day
+    expect(plantDateTime('2026-12-01')).toBe('1 Dec 2026');                          // a calendar date: no zone shift
+    expect(plantDay('2026-12-01')).toBe('1 Dec 2026');
+    expect(plantDateTime('')).toBe('—');
   });
 
   it('PDFs: always "20 Nov 2026, 21:21 IST"; calendar dates "20 Nov 2026" (24-hour, plant time)', () => {

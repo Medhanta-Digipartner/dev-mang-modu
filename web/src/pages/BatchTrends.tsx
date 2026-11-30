@@ -31,7 +31,8 @@ const monthsBetween = (from: string, to: string) => {
   }
   return out;
 };
-const monthLabel = (m: string) => new Date(`${m}-01T00:00:00Z`).toLocaleDateString('en-IN', { month: 'short', year: '2-digit', timeZone: 'UTC' });
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const monthLabel = (m: string) => `${MONTHS[Number(m.slice(5, 7)) - 1]} ${m.slice(0, 4)}`;   // "Sep 2026" (no locale "Sept", year in full)
 const OUTCOME: Record<string, string> = { effective: 'Effective', not_effective: 'Not effective', trend: 'Monitored by trend/review', pending: 'Not yet assessed' };
 
 // DV-11 and DV-12: "affects batch X" and the simple trend view, on one screen.
