@@ -40,6 +40,9 @@ const schema = z.object({
   QMS_DATABASE_URL: optional,
   // D-63: the QMS's web address for the "Raise CAPA in QMS" link; absent = the QMS host beside this app's own host.
   QMS_URL: optional,
+  // DV-3 to DV-5 (4 Dec 2026): core's master data views (report.room_v1, equipment_v1, instrument_v1, product_v1), written
+  // by the platform's apply only while the link is on. Absent = off: areas and equipment as before, product codes only.
+  MASTER_DATA_DATABASE_URL: optional,
   // Core's employee view (identity report.employee_v1), read with this app's own login (D-42 slice 4, PL-08).
   IDENTITY_DATABASE_URL: z.string().url(),
 });

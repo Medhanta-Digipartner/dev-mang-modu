@@ -6,6 +6,7 @@ import { batchPicks } from '../readers/picks.js';
 import { LIMS_OFF, listOos } from '../readers/lims.js';
 import { BATCH_PRODUCTS } from '../readers/truebatch.js';
 import { ended } from '../deviations.js';
+import { listEquipment, listRooms, MASTER_DATA_OFF, type Equipment, type Room } from '../readers/masterdata.js';
 
 // S17 (D-37, DV-23): data collection for a deviation from the TrueBatch products (D-51, D-57) and the Logbook (read-only; Batchwright retired, D-56).
 export function dataRoutes(app: FastifyInstance, sql: Sql, sources: Sources) {
@@ -19,6 +20,32 @@ export function dataRoutes(app: FastifyInstance, sql: Sql, sources: Sources) {
     ...(await batchPicks(sources, (m) => req.log.warn(m))),
     linked: BATCH_PRODUCTS.filter((p) => sources[p]),
   }));
+
+  // DV-3, DV-4: the report form's lists: rooms from master data (null = not linked: the local areas are used) and the
+  // equipment from master data, else from LEAD (null = no list: equipment is typed). A list that cannot be read says so.
+  app.get('/api/report-options', { preHandler: requirePermission('deviations.deviation.report', 'deviations.qa.oversee') }, async (req) => {
+    const notes: string[] = [];
+    let rooms: Room[] | null = null;
+    let equipment: Equipment[] | null = null;
+    const off = (e: unknown, what: string) => {
+      req.log.warn(`${what} list failed: ${e instanceof Error ? e.message : String(e)}`);
+      notes.push(['42501', '28000'].includes((e as { code?: string }).code ?? '') ? MASTER_DATA_OFF : `The ${what} list could not be read now. Try again in a few minutes.`);
+    };
+    if (sources.masterData) {
+      try { rooms = await listRooms(sources.masterData); } catch (e) { rooms = []; off(e, 'room'); }
+      try { equipment = await listEquipment(sources.masterData); } catch (e) { equipment = []; off(e, 'equipment'); }
+    } else if (sources.logbook) {
+      const src = sources.logbook;
+      try {
+        equipment = (await src.sql.begin('read only', async (tx) => {
+          await tx`set local statement_timeout = '10s'`;
+          return tx<{ code: string; name: string; kind: string; location: string | null }[]>`
+            select code, name, kind, location from ${tx(`${src.schema}.equipment_v1`)} order by code limit 2000`;
+        })).map((r) => ({ code: r.code, name: r.name, kind: r.kind === 'instrument' ? 'instrument' as const : 'equipment' as const, room: r.location }));
+      } catch (e) { equipment = []; off(e, 'equipment'); }
+    }
+    return { rooms, equipment, notes };
+  });
 
   // D-60: the open OOS of LIMS for the report form's OOS pick (newest first): each says whether phase II can be filed and
   // which deviation already has it. Not linked: an empty list, saying so; off or down: an empty list with the reason.

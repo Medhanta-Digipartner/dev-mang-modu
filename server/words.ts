@@ -1,6 +1,8 @@
 // One way of writing dates, times and history lines on screens and PDFs (suite display rules, 20 Nov 2026).
 // Pure code: the web pages import this file too, so the screen and the PDF say the same thing.
 
+import { PRODUCT_NAME } from './readers/products.js';
+
 const PLANT_TZ = 'Asia/Kolkata';
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
@@ -46,7 +48,7 @@ export const STEP_WORDS: Record<string, string> = {
 
 export const MEANING_WORDS: Record<string, string> = {
   approved: 'Approved', rejected: 'Rejected', investigation_complete: 'Investigation complete', verified: 'Verified',
-  closed: 'Closed', reopened: 'Reopened', cancelled: 'Cancelled: not a deviation',
+  closed: 'Closed', reopened: 'Reopened', cancelled: 'Cancelled: not a deviation', classified: 'Classified',
 };
 
 const ACTION_WORDS: Record<string, string> = {
@@ -105,9 +107,42 @@ const KEY_WORDS: Record<string, string> = {
   step: 'Status', targetDate: 'Target date', dueDate: 'Due date', checkDue: 'Check due', labOos: 'OOS type',
   sha256: 'SHA-256', contentHash: 'Content hash', signatureId: 'Signature', attachmentId: 'Attachment', fetchId: 'Fetch',
   capas: 'CAPAs', capa: 'CAPA', noCapaReason: 'Reason for no CAPA', weakCapaJustification: 'Why a weak CAPA is enough', sixM: '6M', typeId: 'Type', investigatorId: 'Investigator', ownerId: 'Owner', fiveWhys: '5 whys', isIsNot: 'Is / is not', fishbone: 'Fishbone', fmea: 'FMEA', kt: 'Kepner-Tregoe', stepBefore: 'Status before', noBatch: 'No batch involved', notADeviation: 'Not a deviation', initialImpact: 'Initial impact', finalImpact: 'Final impact', eventAt: 'Event time', actionTakenAt: 'Action taken at', areaId: 'Area',
+  qmsCapas: 'CAPAs in ASSURE', batchCheck: 'Batch check', rootCauseCategory: 'Root-cause category', productBatchChecked: 'Product and batch checked by QA',
+  from: 'Picked from', equipmentNotListed: 'Equipment not in the list', equipmentName: 'Equipment name', room: 'Room', otherBatches: 'Other batches',
 };
 
 const ISO_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/;
+
+// DV-6, DV-9 (4 Dec 2026): stored codes in plain words, one wording on screens, PDFs and the audit trail.
+export const CLASS_WORDS: Record<string, string> = { minor: 'Minor', major: 'Major', critical: 'Critical' };
+export const NOT_CLASSIFIED = 'Not classified';
+export const BATCH_CHECK_WORDS: Record<string, string> = {
+  qa: 'checked by QA against the batch record (typed by hand)',
+  picked: 'picked from the batch record (checked automatically)',
+  none: 'no product or batch concerned',
+};
+/** Where a batch came from (D-57, D-60, D-66), in words. */
+export const fromWords = (from: string) => (PRODUCT_NAME as Record<string, string>)[from] ?? ({ lims: 'QLIMS', ops: 'Operations' } as Record<string, string>)[from] ?? from;
+const VALUE_WORDS: Record<string, Record<string, string>> = {
+  verdict: { ruled_in: 'ruled in', ruled_out: 'ruled out' },
+  worked: { yes: 'worked', no: 'did not work', not_present: 'not present' },
+  outcome: { affected: 'affected', not_affected: 'not affected' },
+  batchCheck: BATCH_CHECK_WORDS,
+  classification: CLASS_WORDS,
+  productQuality: { unknown: 'not known' }, patientSafety: { unknown: 'not known' }, otherBatches: { unknown: 'not known' },
+};
+/** A sentence with exactly one full stop at its end (no "..", DV-6). Empty: a dash. */
+export const stop = (s: string) => {
+  const t = String(s ?? '').trim();
+  if (!t) return '—';
+  return /[.!?]$/.test(t) ? t.replace(/\.{2,}$/, '.') : `${t}.`;
+};
+// A batch row of a report or an investigation: "TB260034 of FG-LMT50 (picked from TrueBatch Tablets)".
+const batchWords = (b: Record<string, unknown>) => {
+  const from = b.from ? ` (picked from ${fromWords(String(b.from))})` : '';
+  const outcome = b.outcome ? `: ${VALUE_WORDS.outcome![String(b.outcome)] ?? String(b.outcome)}` : '';
+  return `${String(b.batch ?? '—')} of ${String(b.product ?? '—')}${from}${outcome}`;
+};
 
 function scalar(key: string, v: unknown, full: boolean): string {
   if (v === null || v === undefined || v === '') return '—';
@@ -115,6 +150,9 @@ function scalar(key: string, v: unknown, full: boolean): string {
   if (typeof v === 'number') return /id$/i.test(key) ? String(v) : v.toLocaleString('en-IN');
   const s = String(v);
   if (key === 'step') return STEP_WORDS[s] ?? sentence(s);
+  if (VALUE_WORDS[key]?.[s]) return VALUE_WORDS[key]![s]!;
+  if (key === 'from') return fromWords(s);
+  if (key === 'rootCauseCategory') return s.replace(/^\w/, (c) => c.toUpperCase());
   if (ISO_TIME.test(s)) return plantDateTime(s, full);
   if (DAY_ONLY.test(s)) return plantDay(s);
   return s;
@@ -124,12 +162,17 @@ function scalar(key: string, v: unknown, full: boolean): string {
 // `full` is kept for older callers: times always carry the year now (display round 1201).
 export function valueWords(v: unknown, key = '', full = true): string {
   if (v === null || v === undefined) return '';
-  if (Array.isArray(v)) return v.length ? v.map((x) => valueWords(x, key, full)).join('; ') : '—';
+  if (Array.isArray(v)) {
+    if (!v.length) return '—';
+    if (['products', 'otherBatches'].includes(key) && v.every((x) => x && typeof x === 'object' && 'batch' in x)) return v.map((x) => batchWords(x as Record<string, unknown>)).join('; ');
+    return v.map((x) => valueWords(x, key, full)).join('; ');
+  }
   if (typeof v === 'object') {
     return Object.entries(v as Record<string, unknown>)
-      .filter(([, x]) => x !== undefined)
+      .filter(([k, x]) => x !== undefined && !(k === 'equipmentNotListed' && x === false))
       .map(([k, x]) => {
-        const inner = typeof x === 'object' && x !== null ? `(${valueWords(x, k, full) || '—'})` : scalar(k, x, full);
+        // A part ending in a full stop is not followed by "; " after the stop (DV-6: "notes.; Other" read badly).
+        const inner = typeof x === 'object' && x !== null ? `(${valueWords(x, k, full) || '—'})` : scalar(k, x, full).replace(/(?<!\.)\.$/, '');
         return `${KEY_WORDS[k] ?? sentence(k)}: ${inner}`;
       })
       .join('; ');

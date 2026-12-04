@@ -17,14 +17,17 @@ const settingsBody = z.object({
 // D-52: the usual deviation types, added by an administrator in one click (Admin > Deviation types), so a new site can
 // classify without typing a list first. Made by the app and audited like a typed one, never by a migration (the move of
 // a standalone installation needs empty tables, D-45). Each can be renamed or deactivated like any other.
+// DV-3 (4 Dec 2026): the list QA classifies with. Types added before (e.g. "Equipment and facility") stay as they are and
+// are read on older deviations; an administrator deactivates any no longer wanted.
 export const DEFAULT_TYPES: { name: string; labOos: boolean }[] = [
   { name: 'Process (manufacturing)', labOos: false },
-  { name: 'Equipment and facility', labOos: false },
-  { name: 'Materials', labOos: false },
-  { name: 'Cleaning', labOos: false },
-  { name: 'Environment and utilities', labOos: false },
-  { name: 'Documentation and records', labOos: false },
-  { name: 'Laboratory / OOS', labOos: true },
+  { name: 'Packing', labOos: false },
+  { name: 'QC laboratory', labOos: true },
+  { name: 'Equipment', labOos: false },
+  { name: 'Facility / utility', labOos: false },
+  { name: 'Material', labOos: false },
+  { name: 'Documentation', labOos: false },
+  { name: 'Other', labOos: false },
 ];
 
 // Areas and deviation types (D-12) and the settings row (D-10). Holders of deviations.settings.manage change them; every change is

@@ -48,7 +48,8 @@ describe('integrity check', () => {
   it('DV-22: passes on untouched records and writes its result to the audit trail', async () => {
     const r = await runIntegrityCheck(t.sql);
     expect(r.problems).toEqual([]);
-    expect(r.signatures).toBe(5);
+    // DV-2: the classification is signed too.
+    expect(r.signatures).toBe(6);
     const [row] = await t.owner`select action from audit_log where object_type = 'system' order by id desc limit 1`;
     expect(row!.action).toBe('integrity.passed');
   });

@@ -7,6 +7,8 @@ import { confirmPicks } from '../readers/picks.js';
 import { withQmsOpen } from '../readers/qms.js';
 import { LIMS_AREA_OFF, limsArea, OOS_PREFIX, oosProduct, pickOos, type OosRef } from '../readers/lims.js';
 import { assignable } from '../people.js';
+import { checkPlace } from '../readers/place.js';
+import { productCodesNamed, productLabel, productNames, roomArea, type Room } from '../readers/masterdata.js';
 import { can, parseId, requirePermission, type SessionUser } from '../auth.js';
 import { authenticateSigner, contentHash, sign, signBody, SignError, type Meaning } from '../signatures.js';
 import {
@@ -80,10 +82,18 @@ export function deviationRoutes(app: FastifyInstance, sql: Sql, sources: Sources
     // D-57: a batch picked from a TrueBatch product is checked there once, on saving.
     const picks = await confirmPicks(sources, d.products);
     if (picks.length) return reply.code(400).send({ error: 'invalid_request', problems: picks });
-    const report = d;
+    // DV-3, DV-4: the room from master data and the equipment from the list, checked once, on saving.
+    const place = await checkPlace(sources, d, true);
+    if ('problems' in place) return reply.code(400).send({ error: 'invalid_request', problems: place.problems });
+    const report = place.data;
+    const room: Room | null = place.room;
     let result;
     try {
       result = await sql.begin(async (tx) => {
+        if (!report.oos && room) {
+          const areaId = await roomArea(tx, req.user!.id, room);
+          return areaId ? fileDeviation(tx, { ...report, areaId }, req.user!.id, sourceRef) : 'room_off' as const;
+        }
         if (!report.oos) return fileDeviation(tx, report, req.user!.id, sourceRef);
         // D-61: an OOS is filed in the QC laboratory area (an EM OOS: its room; made the first time), whatever the form sent.
         const areaId = await limsArea(tx, req.user!.id, report.oos as OosRef);
@@ -97,6 +107,7 @@ export function deviationRoutes(app: FastifyInstance, sql: Sql, sources: Sources
       throw e;
     }
     if (result === 'area_off') return reply.code(400).send({ error: 'invalid_request', problems: [LIMS_AREA_OFF] });
+    if (result === 'room_off') return reply.code(400).send({ error: 'invalid_request', problems: ['The area of this room was made inactive here. Ask your administrator.'] });
     if (!result) return reply.code(400).send({ error: 'invalid_request', problems: ['Choose an area from the list.'] });
     return reply.code(201).send(result);
   });
@@ -121,19 +132,25 @@ export function deviationRoutes(app: FastifyInstance, sql: Sql, sources: Sources
       : sql`d.step not in ('closed', 'rejected', 'cancelled')`;
     const like = '%' + likeEscape(q) + '%';
     const norm = normaliseBatch(q);
+    // DV-5: the search finds a product by its code or by its name in master data.
+    const named = q ? (await productCodesNamed(sources.masterData, q, (m) => req.log.warn(m))).map((c) => c.toUpperCase()) : [];
     const search = q
       ? sql`(d.number ilike ${like} or r.data->>'title' ilike ${like}
             or (${norm !== ''} and exists (select 1 from batches b join latest_sections s on s.id = b.section_id
-                       where b.deviation_id = d.id and b.batch_norm = ${norm})))`
+                       where b.deviation_id = d.id and b.batch_norm = ${norm}))
+            or exists (select 1 from batches b where b.section_id = r.id and b.role = 'own'
+                       and (b.product ilike ${like} or upper(b.product) = any(${named}))))`
       : sql`true`;
     // D-63: the open CAPAs counted once: local ones, plus the QMS's when the QMS owns CAPA and answers.
-    return withQmsOpen(sources.qms, await sql<{ number: string; openCapas: number }[]>`
+    const rows = await withQmsOpen(sources.qms, await sql<{ number: string; openCapas: number; batches: string; batchRows: { product: string; batch: string }[] }[]>`
       select d.id::int, d.number, d.planned, d.step, d.classification,
         to_char(d.target_date, 'YYYY-MM-DD') as "targetDate", ${overdueSql(sql)} as overdue,
         d.reported_at as "reportedAt", r.data->>'title' as title, a.name as area,
         rep.full_name as reporter, inv.full_name as investigator,
         coalesce((select string_agg(b.product || ' / ' || b.batch, '; ' order by b.id) from batches b
                   where b.section_id = r.id and b.role = 'own'), '') as batches,
+        coalesce((select json_agg(json_build_object('product', b.product, 'batch', b.batch) order by b.id) from batches b
+                  where b.section_id = r.id and b.role = 'own'), '[]'::json) as "batchRows",
         ${mine} as "waitingForMe",
         (select count(*)::int from capas c where c.deviation_id = d.id and c.step <> 'closed') as "openCapas"
       from deviations d
@@ -144,6 +161,9 @@ export function deviationRoutes(app: FastifyInstance, sql: Sql, sources: Sources
       where ${filter} and ${search}
       order by ${overdueSql(sql)} desc, d.target_date nulls first, d.id desc
       limit 500`, (m) => req.log.warn(m));
+    // DV-5: each product with its name from master data: "Example tablets 10 mg (FG-EX-10) / EX26001".
+    const names = await productNames(sources.masterData, rows.flatMap((r) => r.batchRows.map((b) => b.product)), (m) => req.log.warn(m));
+    return rows.map(({ batchRows, ...r }) => ({ ...r, batches: batchRows.map((b) => `${productLabel(b.product, names)} / ${b.batch}`).join('; ') }));
   });
 
   // One deviation: header, every version of every section, signatures, history (DV-14, DV-15, DV-16).
@@ -173,9 +193,12 @@ export function deviationRoutes(app: FastifyInstance, sql: Sql, sources: Sources
       select g.id::int, g.object_id::int as "sectionId", g.printed_name as "printedName", g.meaning, g.signed_at as "signedAt"
       from signatures g where g.object_type = 'section' and g.object_id in (select id from sections where deviation_id = ${id})
       order by g.signed_at`;
-    const batches = await sql`
+    const batchRows = await sql<{ role: string; product: string; batch: string; outcome: string | null; typed: boolean | null }[]>`
       select b.role, b.product, b.batch, b.outcome, b.batch_typed as typed from batches b join latest_sections s on s.id = b.section_id
       where b.deviation_id = ${id} order by b.id`;
+    // DV-5: the product's name from master data beside its code (productLabel), for the screen and the PDF.
+    const names = await productNames(sources.masterData, batchRows.map((b) => b.product), (m) => req.log.warn(m));
+    const batches = batchRows.map((b) => ({ ...b, productName: names.get(b.product.trim().toUpperCase()) ?? null, productLabel: productLabel(b.product, names) }));
     const history = await sql`
       select a.id::int, a.at, u.full_name as actor, a.action, a.old_value as "oldValue", a.new_value as "newValue", a.reason
       from audit_log a left join users u on u.id = a.actor_id
@@ -196,6 +219,8 @@ export function deviationRoutes(app: FastifyInstance, sql: Sql, sources: Sources
     return {
       ...d,
       labOos: tools.labOos,
+      // DV-11: a minor deviation needs fewer investigation tools.
+      minor: tools.minor,
       sections,
       signatures,
       batches,
@@ -217,12 +242,22 @@ export function deviationRoutes(app: FastifyInstance, sql: Sql, sources: Sources
   });
 
   // DV-03, DV-20: QA classifies; the reporter cannot classify their own deviation (independent check).
+  // DV-2 (4 Dec 2026): the classification is e-signed by QA (meaning 'classified': password at core and meaning), so it is
+  // in the history and on the PDF as a signature. Classifications saved before stay as they are (no signature).
+  const classifyBody = classificationData.extend({ signature: signBody.pick({ proof: true }) });
   app.post<{ Params: { id: string } }>('/api/deviations/:id/classify', { preHandler: requirePermission('deviations.deviation.classify') }, async (req, reply) => {
     const id = parseId(req.params.id);
-    const body = classificationData.safeParse(req.body);
+    const body = classifyBody.safeParse(req.body);
     if (id === null) return reply.code(400).send({ error: 'invalid_request' });
-    if (!body.success) return reply.code(400).send({ error: 'invalid_request', problems: problems(body.error) });
-    const c: ClassificationData = body.data;
+    if (!body.success) return reply.code(400).send({ error: 'invalid_request', problems: problems(body.error).map((p) => (p.startsWith('Invalid input') ? 'Sign the classification with your password.' : p)) });
+    const { signature, ...c } = body.data;
+    let signer;
+    try {
+      signer = await authenticateSigner(sql, app.proofKey, req.user as SessionUser, signature,
+        { objectType: 'deviation', objectId: id, meaning: 'classified', needs: 'deviations.deviation.classify' });
+    } catch (e) {
+      return signFail(reply, e);
+    }
     const out = await sql.begin(async (tx) => {
       const d = await lockHeader(tx, id);
       if (!d) return { status: 404, error: 'not_found' };
@@ -234,6 +269,8 @@ export function deviationRoutes(app: FastifyInstance, sql: Sql, sources: Sources
       const checked = await checkClassification(tx, id, c);
       if ('problem' in checked) return { status: 400, error: 'invalid_request', problems: [checked.problem] };
       const section = await addSection(tx, id, 'classification', checked.data, req.user!.id);
+      // The signer submitted this content in the same request, so the hash shown is the hash of what was sent.
+      await sign(tx, { signer, shownHash: contentHash('section', section.id, checked.data), objectType: 'section', objectId: section.id, meaning: 'classified', content: checked.data });
       const target = await targetDate(tx, id, c.classification);
       const step: Step = d.planned ? 'approval' : 'investigation';
       await tx`update deviations set classification = ${c.classification}, target_date = ${target},

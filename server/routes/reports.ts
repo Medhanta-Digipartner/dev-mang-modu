@@ -6,9 +6,9 @@ import { parseId, requirePermission } from '../auth.js';
 import { FISHBONE, PLANT_TZ, normaliseBatch } from '../deviations.js';
 import { fields, heading, plant, render, t, table } from '../pdf.js';
 import { BATCH_PRODUCTS, PRODUCT_NAME } from '../readers/products.js';
-import { withQmsOpen, type QmsCapa, type QmsSource } from '../readers/qms.js';
+import { capaDue, capaOwner, withQmsOpen, type QmsCapa, type QmsSource } from '../readers/qms.js';
 import { fmeaLine } from '../fmea.js';
-import { MEANING_WORDS, STEP_WORDS, actionWords, oosWhat, plantDay, titleText, valueWords, type OosWhere } from '../words.js';
+import { CLASS_WORDS, MEANING_WORDS, NOT_CLASSIFIED, STEP_WORDS, actionWords, oosWhat, plantDay, stop, titleText, valueWords, type OosWhere } from '../words.js';
 
 // D-57, D-59: a kept copy is named by its source (each TrueBatch product from the one list; Batchwright's older copies).
 const SOURCE_NAME: Record<string, string> = { batchwright: 'Batch record (earlier system, retired)', ...Object.fromEntries(BATCH_PRODUCTS.map((p) => [p, `Batch record (${PRODUCT_NAME[p]})`])) };
@@ -121,7 +121,8 @@ const dataRows = (data: Row, names: Names): [string, unknown][] =>
     if (k === 'sixM' && v && typeof v === 'object') {
       return FISHBONE.map(([key, label]): [string, unknown] => {
         const m = ((v as Row)[key] ?? {}) as Row;
-        return [`6M: ${label}`, `${m.verdict === 'ruled_in' ? 'RULED IN' : m.verdict === 'ruled_out' ? 'ruled out' : '—'}. Checked: ${val(m.checked)}. Evidence: ${val(m.evidence)}`];
+        // DV-6: one full stop after each part, never two.
+        return [`6M: ${label}`, `${m.verdict === 'ruled_in' ? 'RULED IN' : m.verdict === 'ruled_out' ? 'ruled out' : '—'}. Checked: ${stop(val(m.checked))} Evidence: ${stop(val(m.evidence))}`];
       });
     }
     if (k === 'fiveWhys' && v && typeof v === 'object') {
@@ -164,13 +165,20 @@ const dataRows = (data: Row, names: Names): [string, unknown][] =>
     if (k === 'initialImpact' && v && typeof v === 'object') {
       const a = v as Row;
       const word = (x: unknown) => ({ yes: 'yes', no: 'no', unknown: 'not known' } as Record<string, string>)[String(x)] ?? val(x);
-      return [['Initial impact', `product quality ${word(a.productQuality)}; patient safety ${word(a.patientSafety)}; other batches ${word(a.otherBatches)}. ${val(a.notes)}`]];
+      return [['Initial impact', `product quality ${word(a.productQuality)}; patient safety ${word(a.patientSafety)}; other batches ${word(a.otherBatches)}. ${stop(val(a.notes))}`]];
     }
     // D-39: QA's final impact assessment at closure, readable like the initial one.
     if (k === 'finalImpact' && v && typeof v === 'object') {
       const a = v as Row;
-      return [['Final impact', `product quality affected: ${val(a.productQuality)}; patient safety at risk: ${val(a.patientSafety)}; other batches affected: ${val(a.otherBatches)}. ${val(a.notes)}`]];
+      return [['Final impact', `product quality affected: ${val(a.productQuality)}; patient safety at risk: ${val(a.patientSafety)}; other batches affected: ${val(a.otherBatches)}. ${stop(val(a.notes))}`]];
     }
+    // DV-6: plain words for stored codes. "Product batch checked" is said by "Batch check" when that is stored (D-58).
+    if (k === 'productBatchChecked' && 'batchCheck' in data) return [];
+    if (k === 'equipmentNotListed') return v ? [['Equipment', 'not in the equipment list (typed by hand)']] : [];
+    if (k === 'equipmentName') return [];
+    if (k === 'equipment' && v) return [['Equipment', data.equipmentName ? `${val(v)} ${val(data.equipmentName)}` : val(v)]];
+    if (k === 'room') return [];
+    if (k === 'classification' && typeof v === 'string') return [['Classification', CLASS_WORDS[v] ?? v]];
     const n = NAMED[k];
     return [n ? [label(k), names[n[0]].get(Number(v)) ?? '—'] : [label(k), valueWords(v, k)]];
   });
@@ -224,7 +232,7 @@ export function reportRoutes(app: FastifyInstance, sql: Sql, qms?: QmsSource) {
         -- D-67: a report QA cancelled as not a deviation is not counted as a deviation.
         and d.step <> 'cancelled'
         and (${product === ''} or exists (select 1 from batches b where b.section_id = r.id and b.product ilike ${like}))`;
-    const key = by === 'area' ? sql`coalesce(area, '—')` : by === 'type' ? sql`coalesce(type, 'Not classified')` : sql`coalesce(classification, 'not classified')`;
+    const key = by === 'area' ? sql`coalesce(area, '—')` : by === 'type' ? sql`coalesce(type, ${NOT_CLASSIFIED})` : sql`coalesce(classification, ${NOT_CLASSIFIED})`;
     const countsIn = (f: string, t: string) => sql<{ key: string; month: string; n: number }[]>`
       select ${key} as key, month, count(*)::int as n from (${devsIn(f, t)}) x group by 1, 2 order by 1, 2`;
     // S10 (D-30): counted from 12 months before the period, so the first months have a baseline; the table shows the period.
@@ -283,12 +291,12 @@ export function reportRoutes(app: FastifyInstance, sql: Sql, qms?: QmsSource) {
     const content: Content[] = [
       t(`${d.number} · ${titleText((d.sections.find((x) => x.kind === 'report' && x.latest)?.data as Row)?.title)}`, { bold: true, fontSize: 14 }),
       fields([
-        ['Status', STEP[String(d.step)]], ['Classification', d.classification], ['Planned', d.planned ? 'yes' : 'no'],
+        ['Status', STEP[String(d.step)]], ['Classification', CLASS_WORDS[String(d.classification)] ?? 'Not classified'], ['Planned', d.planned ? 'yes' : 'no'],
         ['Target date', plantDay(d.targetDate as string)], ['Overdue', d.overdue ? 'yes' : 'no'], ['Area', d.area],
         ['Reported by', `${val(d.reporter)} · ${plant(d.reportedAt as string)}`], ['Investigator', d.investigator], ['Open CAPAs', d.openCapas],
       ]),
       heading('Product and batches'),
-      table(['Role', 'Product', 'Batch', 'Outcome'], d.batches.map((b) => [b.role === 'own' ? 'Concerned' : 'Other batch checked', b.product, `${b.batch}${b.typed ? ' (typed by hand)' : ''}`, b.outcome ?? ''])),
+      table(['Role', 'Product', 'Batch', 'Outcome'], d.batches.map((b) => [b.role === 'own' ? 'Concerned' : 'Other batch checked', b.productLabel ?? b.product, `${b.batch}${b.typed ? ' (typed by hand)' : ''}`, b.outcome ?? ''])),
     ];
     for (const kind of ['cancellation', 'report', 'classification', 'investigation_draft', 'investigation', 'closure', 'target_date']) {
       const versions = d.sections.filter((x) => x.kind === kind);
@@ -321,7 +329,8 @@ export function reportRoutes(app: FastifyInstance, sql: Sql, qms?: QmsSource) {
     if (fromQms.linked) {
       content.push(heading('CAPAs in ASSURE (read from ASSURE)'));
       if (fromQms.off) content.push(t(val(fromQms.note), { fontSize: 8 }));
-      else content.push(table(['Number', 'Title', 'Status', 'Owner', 'Due', 'Effective'], fromQms.capas.map((c) => [c.capa_number, c.title, c.status_text, c.owner_name ?? '', c.due_date ? plantDay(c.due_date) : '', c.effective === null ? '' : c.effective ? 'yes' : 'no']), [60, '*', 70, 70, 50, 40]));
+      // AS-5: the CAPA due date and the effectiveness due date in their own labelled columns; the owner from the plan.
+      else content.push(table(['Number', 'Title', 'Status', 'Owner', 'CAPA due', 'Effectiveness due', 'Effective'], fromQms.capas.map((c) => [c.capa_number, c.title, c.status_text, capaOwner(c) ?? '', capaDue(c) ? plantDay(capaDue(c)) : '', c.effectiveness_due_date ? plantDay(c.effectiveness_due_date) : '', c.effective === null ? '' : c.effective ? 'yes' : 'no']), [60, '*', 65, 60, 45, 50, 35]));
     }
     if (!fromQms.linked || capas.length) content.push(heading(fromQms.linked ? 'CAPAs recorded here before ASSURE was linked' : 'CAPAs'), table(['Number', 'Type', 'What', 'Owner', 'Status', 'Due'], capas.map((c) => [c.number, c.type, c.description, c.owner, STEP[String(c.step)], plantDay(c.dueDate as string)]), [60, 50, '*', 70, 70, 50]));
     content.push(heading('Attachments'), table(['File', 'Size', 'SHA-256', 'By', 'When', 'Withdrawn'], d.attachments.map((a) => [a.filename, a.size, a.sha256, a.uploadedBy, plant(a.uploadedAt as string), a.withdrawnReason ?? '']), ['*', 30, 120, 50, 60, 60]));

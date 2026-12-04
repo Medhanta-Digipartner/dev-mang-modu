@@ -79,6 +79,8 @@ export interface AuditRow {
   oldValue: unknown;
   newValue: unknown;
   reason: string | null;
+  // DV-7: the deviation or CAPA number of the row.
+  record?: string | null;
 }
 
 // DV-16: times are shown in plant time with the zone label.
@@ -95,6 +97,7 @@ export const MEANING_LABEL: Record<string, string> = {
   closed: 'Closed',
   reopened: 'Reopened',
   cancelled: 'Cancelled: not a deviation',
+  classified: 'Classified',
 };
 
 export type Step = 'classification' | 'approval' | 'investigation' | 'closure' | 'closed' | 'rejected' | 'cancelled';
@@ -154,6 +157,8 @@ export interface SectionVersion {
 export interface Deviation {
   // S14: the type is a lab / OOS type, so the investigation needs the KT checklist.
   labOos: boolean;
+  // DV-11: a minor deviation needs fewer investigation tools.
+  minor?: boolean;
   id: number;
   number: string;
   planned: boolean;
@@ -170,7 +175,7 @@ export interface Deviation {
   sections: SectionVersion[];
   signatures: { id: number; sectionId: number; printedName: string; meaning: string; signedAt: string }[];
   // typed: the report's batch was typed by hand (true) or picked from a TrueBatch product (false); null before D-57.
-  batches: { role: 'own' | 'other'; product: string; batch: string; outcome: string | null; typed?: boolean | null }[];
+  batches: { role: 'own' | 'other'; product: string; batch: string; outcome: string | null; typed?: boolean | null; productName?: string | null; productLabel?: string }[];
   history: { id: number; at: string; actor: string | null; action: string; oldValue: unknown; newValue: unknown; reason: string | null }[];
   approvalHash: string | null;
   investigationHash: string | null;
@@ -225,7 +230,12 @@ export interface Capa extends Omit<CapaItem, 'type' | 'description' | 'waitingFo
 export interface QmsCapa {
   capa_number: string; title: string; status: string; status_text: string; source_kind: string; source_ref: string | null;
   owner_name: string | null; due_date: string | null; closed_at: string | null; effective: boolean | null; data_as_of: string | null;
+  // AS-5: the CAPA due date and the effectiveness due date apart, and the plan's owner (null from an older ASSURE view).
+  capa_due_date?: string | null; effectiveness_due_date?: string | null; plan_owner_name?: string | null;
 }
+/** AS-5: the CAPA's own due date and its owner from the plan; the older columns when ASSURE does not publish them. */
+export const qmsCapaDue = (c: QmsCapa) => c.capa_due_date ?? c.due_date;
+export const qmsCapaOwner = (c: QmsCapa) => c.plan_owner_name ?? c.owner_name;
 /** linked: the QMS owns CAPA (no local CAPA is raised); off: linked but not answering now (note says so). */
 export interface QmsCapas { linked: boolean; off: boolean; note: string | null; newCapaUrl: string | null; capas: QmsCapa[] }
 export const QMS_CLOSED = ['closed', 'cancelled'];

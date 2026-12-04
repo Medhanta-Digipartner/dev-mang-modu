@@ -334,3 +334,10 @@ fieldset.mcheck legend { font-weight: 700; padding: 0; }
 ul.tree { list-style: none; padding-left: 0; margin: 4px 0; display: grid; gap: 4px; }
 ul.tree .row { margin: 2px 0; }
 .pareto .pbar { height: 12px; background: var(--info); border-radius: 3px; }
+/* DV-8 (4 Dec 2026): the list's search fits a 390 px phone (the later .search rules above set a 300 px input). */
+@media (max-width: 760px) {
+  .search { flex: 1 1 100%; margin-left: 0; padding-left: 0; max-width: 100%; }
+  .search input { min-width: 0; flex: 1; width: auto; }
+  .row button.tab { flex: 0 0 auto; }
+}
+.more { margin: -8px 0 18px; display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }

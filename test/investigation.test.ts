@@ -55,7 +55,7 @@ describe('investigation', () => {
     expect(res.statusCode, res.body).toBe(200);
     const d = await get(id);
     expect(d.step).toBe('closure');
-    expect(d.signatures.map((s: { meaning: string; printedName: string }) => [s.meaning, s.printedName])).toEqual([['investigation_complete', 'US2']]);
+    expect(d.signatures.map((s: { meaning: string; printedName: string }) => [s.meaning, s.printedName])).toEqual([['classified', 'QA1'], ['investigation_complete', 'US2']]);
   });
 
   it('DV-04: root cause and conclusion are required', async () => {
@@ -168,7 +168,7 @@ describe('investigation', () => {
     expect((await call(t.app, qa, 'POST', `/api/deviations/${id}/attachments`, file)).statusCode).toBe(201);
     const signed = await investigate(id, 'qaonly');
     expect(signed.statusCode, signed.body).toBe(200);
-    expect((await get(id)).signatures.map((s: { meaning: string; printedName: string }) => [s.meaning, s.printedName])).toEqual([['investigation_complete', 'QAONLY']]);
+    expect((await get(id)).signatures.map((s: { meaning: string; printedName: string }) => [s.meaning, s.printedName])).toEqual([['classified', 'QA1'], ['investigation_complete', 'QAONLY']]);
     const fix = await call(t.app, qa, 'POST', `/api/deviations/${id}/correct`, { kind: 'investigation', data: investigation({ conclusion: 'Corrected by QA.' }), reason: 'Lab result' });
     expect(fix.statusCode, fix.body).toBe(200);
     // Not the investigator and without oversee: refused, as before.

@@ -136,7 +136,7 @@ describe('OOS phase II from QLIMS (D-60)', () => {
     expect((await call(t.app, c.qa60!, 'GET', `/api/deviations/${id}`)).json().area).toBe(LIMS_AREA);
     // The lot was pulled, not typed: QA classifies without the product and batch tick (D-58).
     const d = (await call(t.app, c.qa60!, 'GET', `/api/deviations/${id}`)).json();
-    expect(d.batches).toEqual([{ role: 'own', product: 'FG-EX-10', batch: 'EX26001', outcome: null, typed: false }]);
+    expect(d.batches).toEqual([{ role: 'own', product: 'FG-EX-10', batch: 'EX26001', outcome: null, typed: false, productName: null, productLabel: 'FG-EX-10' }]);
     const cls = await call(t.app, c.qb60!, 'POST', `/api/deviations/${id}/classify`, { classification: 'major', typeId, impact: 'Lot on hold.', investigatorId: qa2 });
     expect(cls.statusCode, cls.body).toBe(200);
     // The list marks it, and a second filing of the same OOS is refused, naming the deviation.

@@ -6,6 +6,7 @@ export type Answer = '' | 'yes' | 'no' | 'unknown';
 export interface InitialImpact { productQuality: Answer; patientSafety: Answer; otherBatches: Answer; notes: string }
 export interface ReportValues {
   planned: boolean; title: string; description: string; areaId?: number; equipment: string; eventAt: string;
+  room?: string; equipmentNotListed?: boolean; equipmentName?: string;
   immediateAction: string; actionTakenAt?: string | null; initialImpact?: InitialImpact;
   plannedReason: string; noBatch: boolean; products: ProductRow[]; oos?: Oos;
 }
@@ -30,6 +31,12 @@ const IMPACT_QUESTIONS: [keyof Omit<InitialImpact, 'notes'>, string][] = [
   ['patientSafety', 'Could patient safety be at risk?'],
   ['otherBatches', 'Could other batches be affected?'],
 ];
+// DV-3, DV-4: the rooms of master data (null = not linked: the local areas) and the equipment list (null = none: typed).
+interface Room { code: string; name: string; area: string | null }
+interface Equipment { code: string; name: string; kind: string; room: string | null }
+interface Options { rooms: Room[] | null; equipment: Equipment[] | null; notes: string[] }
+// Areas made by the app for automatic reports and OOS are not chosen on the form.
+const pickable = (a: NamedItem) => a.active && !/\(automatic\)$/.test(a.name) && a.name !== LIMS_AREA;
 const noImpact: InitialImpact = { productQuality: '', patientSafety: '', otherBatches: '', notes: '' };
 
 // DV-01: one short form for everyone. The number is given at once on saving.
@@ -44,6 +51,9 @@ export function ReportForm({ onDone, onCancel, initial, correct }: {
   const [f, setF] = useState(initial
     ? { ...initial, areaId: initial.areaId ?? 0, eventAt: localInputValue(new Date(initial.eventAt)), actionTakenAt: initial.actionTakenAt ? localInputValue(new Date(initial.actionTakenAt)) : '' }
     : { planned: false, title: '', description: '', areaId: 0, equipment: '', eventAt: localInputValue(), immediateAction: '', actionTakenAt: '', plannedReason: '', noBatch: false });
+  const [room, setRoom] = useState(initial?.room ?? '');
+  const [notListed, setNotListed] = useState(!!initial?.equipmentNotListed);
+  const [opts, setOpts] = useState<Options>({ rooms: null, equipment: null, notes: [] });
   const [impact, setImpact] = useState<InitialImpact>(initial?.initialImpact ?? noImpact);
   const [products, setProducts] = useState<ProductRow[]>(initial?.products.length ? initial.products : [{ product: '', batch: '' }]);
   // D-57: the batches of the linked TrueBatch products (none listed when no product is linked or the list cannot be read).
@@ -55,7 +65,8 @@ export function ReportForm({ onDone, onCancel, initial, correct }: {
   const [problems, setProblems] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
   useEffect(() => {
-    void api<NamedItem[]>('GET', '/api/areas').then((a) => setAreas(a.filter((x) => x.active)));
+    void api<NamedItem[]>('GET', '/api/areas').then((a) => setAreas(a.filter((x) => pickable(x) || x.id === Number(f.areaId))));
+    void api<Options>('GET', '/api/report-options').then(setOpts).catch(() => {});
     void api<{ batches: BatchPick[]; notes: string[] }>('GET', '/api/batches').then(setPicks).catch(() => {});
     if (!correct) void api<typeof oosList>('GET', '/api/oos').then(setOosList).catch(() => {});
   }, []);
@@ -91,8 +102,10 @@ export function ReportForm({ onDone, onCancel, initial, correct }: {
     try {
       const rows = f.noBatch ? [] : products.filter((p) => p.product.trim() || p.batch.trim());
       const { products: _ignored, ...rest } = f as typeof f & { products?: unknown };
+      const byRoom = !!opts.rooms && !!room && !oos;
       const data = {
-        ...rest, areaId: oos && !correct ? undefined : Number(f.areaId), eventAt: new Date(f.eventAt).toISOString(), products: rows,
+        ...rest, areaId: (oos && !correct) || byRoom ? undefined : Number(f.areaId), ...(byRoom ? { room } : {}),
+        equipmentNotListed: !!f.equipment.trim() && (notListed || opts.equipment === null), eventAt: new Date(f.eventAt).toISOString(), products: rows,
         actionTakenAt: f.actionTakenAt ? new Date(f.actionTakenAt).toISOString() : null, initialImpact: impact,
         ...(oos ? { oos: correct ? oos : { id: oos.id } } : {}),
       };
@@ -142,6 +155,13 @@ export function ReportForm({ onDone, onCancel, initial, correct }: {
             <input readOnly value={correct ? (areas.find((a) => a.id === Number(f.areaId))?.name ?? LIMS_AREA) : (oosRoomArea(oos) ?? LIMS_AREA)}
               title={isEmOos(oos) ? 'An environmental-monitoring OOS is filed in its room: the area is set, not chosen.' : 'An OOS is a QC laboratory deviation: the area is set, not chosen.'} />
           </label>
+        ) : opts.rooms ? (
+          <label>Room *
+            <select className="fit" value={room} onChange={(e) => setRoom(e.target.value)}>
+              <option value="">{correct && f.areaId ? `Keep: ${areas.find((a) => a.id === Number(f.areaId))?.name ?? 'the area saved'}` : 'Choose…'}</option>
+              {opts.rooms.map((x) => <option key={x.code} value={x.code}>{x.code} {x.name}{x.area ? ` · ${x.area}` : ''}</option>)}
+            </select>
+          </label>
         ) : (
           <label>Area *
             <select value={f.areaId} onChange={set('areaId')}>
@@ -150,9 +170,26 @@ export function ReportForm({ onDone, onCancel, initial, correct }: {
             </select>
           </label>
         )}
-        <label>Equipment (optional)<input value={f.equipment} onChange={set('equipment')} placeholder="e.g. RMG-01" /></label>
+        {opts.equipment ? (
+          <label>Equipment (optional)
+            <select className="fit" value={notListed ? '__typed' : f.equipment} onChange={(e) => {
+              if (e.target.value === '__typed') { setNotListed(true); setF({ ...f, equipment: '' }); } else { setNotListed(false); setF({ ...f, equipment: e.target.value }); }
+            }}>
+              <option value="">None</option>
+              {!notListed && f.equipment && !opts.equipment.some((x) => x.code.toUpperCase() === f.equipment.toUpperCase()) && <option value={f.equipment}>{f.equipment} (saved before)</option>}
+              {[...opts.equipment].sort((a, b) => Number(b.room === room) - Number(a.room === room) || a.code.localeCompare(b.code)).map((x) => (
+                <option key={x.code} value={x.code}>{x.code} {x.name}{x.room ? ` · ${x.room}` : ''}</option>
+              ))}
+              <option value="__typed">Not in the list (type it)</option>
+            </select>
+            {notListed && <input aria-label="Equipment not in the list" value={f.equipment} onChange={set('equipment')} placeholder="Type the equipment" />}
+          </label>
+        ) : (
+          <label>Equipment (optional)<input value={f.equipment} onChange={set('equipment')} placeholder="e.g. RMG-01" /></label>
+        )}
         <label>{f.planned ? 'Planned for *' : 'When it happened *'}<input type="datetime-local" value={f.eventAt} onChange={set('eventAt')} /></label>
       </div>
+      {opts.notes.map((n) => <p className="muted small" key={n}>{n}</p>)}
       <div>
         <b>Product and batch *</b>
         {!f.noBatch && picks.batches.length > 0 && <p className="muted small">Pick the batch from the list; its product comes with it. A batch not in the list may be typed: it is saved as typed by hand.</p>}
@@ -166,6 +203,7 @@ export function ReportForm({ onDone, onCancel, initial, correct }: {
               readOnly={p.from === 'lims'} title={p.from === 'lims' ? (oos?.batch ? 'The batch the sample was taken during, from QLIMS' : 'The lot of the OOS, from QLIMS') : undefined} onChange={(e) => setBatch(i, e.target.value)} />
             <input aria-label={`Product ${i + 1}`} placeholder="Product" value={p.product} readOnly={!!p.from} title={p.from === 'lims' ? 'From the OOS in QLIMS' : p.from ? 'From the picked batch' : undefined}
               onChange={(e) => setProducts(products.map((x, j) => (j === i ? { ...x, product: e.target.value } : x)))} />
+            {p.from && p.from !== 'lims' && (() => { const n = picks.batches.find((b) => b.batch === p.batch && b.from === p.from)?.productName; return n ? <span className="muted small">{n}</span> : null; })()}
             {p.batch.trim() && !p.from && <span className="chip chip-warn">Typed by hand</span>}
             {p.from === 'lims' && <span className="chip">From QLIMS OOS</span>}
             {p.from === 'ops' && <span className="chip">From RISE CPV</span>}

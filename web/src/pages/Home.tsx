@@ -1,5 +1,6 @@
 import { titleText } from '../../../server/words.js';
 import { useEffect, useState, type FormEvent } from 'react';
+import { useShown } from '../components/More.js';
 import { api, can, CLASS_LABEL, plantDate, STEP_CHIP, STEP_LABEL, type DeviationItem, type Me } from '../api.js';
 
 type View = 'mine' | 'open' | 'overdue' | 'all' | 'cancelled';
@@ -14,6 +15,7 @@ export function Home({ me, onReport, onOpen, onCapas }: { me: Me; onReport: () =
   const [rows, setRows] = useState<DeviationItem[]>([]);
   const [counts, setCounts] = useState<Record<View, number>>({ mine: 0, open: 0, overdue: 0, all: 0, cancelled: 0 });
   const canReport = can(me, 'deviations.deviation.report');
+  const [shown, more] = useShown(rows);
 
   const load = async (v = view, search = q) => {
     const params = new URLSearchParams({ view: search ? 'all' : v, ...(search ? { q: search } : {}) });
@@ -65,7 +67,7 @@ export function Home({ me, onReport, onOpen, onCapas }: { me: Me; onReport: () =
             <tr><th>Number</th><th>Title</th><th>Product / batch</th><th>Area</th><th>Class</th><th>Status</th><th>Target date</th></tr>
           </thead>
           <tbody>
-            {rows.map((d) => (
+            {shown.map((d) => (
               <tr key={d.id} className="click" onClick={() => onOpen(d.id)}>
                 <td><button className="link">{d.number}</button>{d.planned && <span className="muted"> · planned</span>}</td>
                 <td title={d.title}>{titleText(d.title)}</td>
@@ -79,6 +81,7 @@ export function Home({ me, onReport, onOpen, onCapas }: { me: Me; onReport: () =
           </tbody>
         </table>
       )}
+      {more}
     </>
   );
 }

@@ -108,16 +108,23 @@ export function proofFor(username: string, at?: number, meanings: string[] = [..
 // The signature part of a request body, as the sign dialog sends it.
 export const sig = (username: string) => ({ proof: proofFor(username) });
 
+// DV-2: the classification is e-signed. Tests that classify without saying so sign as the signed-in person (the session
+// cookie's user); a test that checks the signature sends its own `signature` (or null).
+const cookieUser = new Map<string, string>();
 // Signs on through the stand-in for core: /login, then /cb.
 export async function login(app: FastifyInstance, username: string) {
   const start = await app.inject({ method: 'GET', url: `/login?login_hint=${encodeURIComponent(username)}` });
   const pending = start.cookies.find((c) => c.name === 'signon');
   const res = await app.inject({ method: 'GET', url: String(start.headers.location), headers: { cookie: `signon=${pending?.value ?? ''}` } });
   const cookie = res.cookies.find((c) => c.name === 'sid');
+  if (cookie) cookieUser.set(`sid=${cookie.value}`, username);
   return { res, cookie: cookie ? `sid=${cookie.value}` : '' };
 }
 
 // JSON request helper carrying the session cookie.
 export function call(app: FastifyInstance, cookie: string, method: 'GET' | 'POST' | 'PATCH' | 'PUT', url: string, payload?: object) {
+  if (method === 'POST' && /^\/api\/deviations\/[^/]+\/classify$/.test(url) && payload && !('signature' in payload)) {
+    payload = { ...payload, signature: sig(cookieUser.get(cookie) ?? '') };
+  }
   return app.inject({ method, url, headers: { cookie }, ...(method === 'GET' ? {} : { payload: payload ?? {} }) });
 }

@@ -1,6 +1,8 @@
 import { useState, type FormEvent } from 'react';
+import { useShown } from '../components/More.js';
 import { api, ApiError, CLASS_LABEL, plantDate, SOURCE_LABEL, STEP_CHIP, STEP_LABEL, type Step } from '../api.js';
 
+const NONE: never[] = [];
 interface LookupRow {
   id: number; number: string; step: Step; classification: string | null; targetDate: string | null; title: string;
   role: 'own' | 'other'; product: string; batch: string; outcome: string | null; open: boolean; openCapas: number;
@@ -49,6 +51,7 @@ export function BatchTrends({ onOpen }: { onOpen: (id: number) => void }) {
 function BatchLookup({ onOpen }: { onOpen: (id: number) => void }) {
   const [batch, setBatch] = useState('');
   const [rows, setRows] = useState<LookupRow[] | null>(null);
+  const [shown, more] = useShown(rows ?? NONE);
   const [error, setError] = useState('');
   const search = async (e: FormEvent) => {
     e.preventDefault();
@@ -75,7 +78,7 @@ function BatchLookup({ onOpen }: { onOpen: (id: number) => void }) {
             <table className="list">
               <thead><tr><th>Number</th><th>Title</th><th>How the batch is named</th><th>Class</th><th>Status</th><th>Target date</th></tr></thead>
               <tbody>
-                {rows.map((r) => (
+                {shown.map((r) => (
                   <tr key={`${r.id}-${r.role}-${r.batch}`} className="click" onClick={() => onOpen(r.id)}>
                     <td><button className="link">{r.number}</button></td>
                     <td>{r.title}</td>
@@ -87,6 +90,7 @@ function BatchLookup({ onOpen }: { onOpen: (id: number) => void }) {
                 ))}
               </tbody>
             </table>
+            {more}
           </>)}
     </section>
   );

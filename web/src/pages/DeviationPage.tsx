@@ -167,9 +167,9 @@ export function DeviationPage({ me, id, onBack, onOpenCapa, onOpenDeviation }: {
             ['What happened', str(report.description)],
             ...(d.planned ? [['Reason for the planned deviation', str(report.plannedReason)] as [string, ReactNode]] : []),
             ['Area', str(d.area)],
-            ['Equipment', str(report.equipment)],
+            ['Equipment', report.equipment ? `${str(report.equipment)}${report.equipmentName ? ` ${str(report.equipmentName)}` : ''}${report.equipmentNotListed ? ' (not in the equipment list)' : ''}` : '—'],
             [d.planned ? 'Planned for' : 'When it happened', plantTime(str(report.eventAt))],
-            ['Product / batch', own.length ? own.map((b) => `${b.product} / ${b.batch}${b.typed ? ' (typed by hand)' : ''}`).join('; ') : 'None concerned'],
+            ['Product / batch', own.length ? own.map((b) => `${b.productLabel ?? b.product} / ${b.batch}${b.typed ? ' (typed by hand)' : ''}`).join('; ') : 'None concerned'],
             ...(report.initialImpact ? [['Initial impact', <ImpactView v={report.initialImpact as Record<string, string>} />] as [string, ReactNode]] : []),
             ['Action taken', <>{str(report.immediateAction)}{report.actionTakenAt ? <span className="muted small"> · {plantTime(str(report.actionTakenAt))}</span> : null}</>],
             ['Reported by', `${d.reporter} · ${plantTime(d.reportedAt)}`],
@@ -228,7 +228,7 @@ export function DeviationPage({ me, id, onBack, onOpenCapa, onOpenDeviation }: {
             ['Root cause', <>{str(investigation.data.rootCause)}{investigation.data.mostLikely ? <span className="chip chip-warn">most likely cause; not confirmed</span> : null}</>],
             ...(investigation.data.humanError ? [['Human error', str(investigation.data.humanErrorJustification)] as [string, ReactNode]] : []),
             ['Other batches and products', other.length
-              ? other.map((b) => `${b.product} / ${b.batch}: ${b.outcome === 'affected' ? 'affected' : 'not affected'}`).join('; ')
+              ? other.map((b) => `${b.productLabel ?? b.product} / ${b.batch}: ${b.outcome === 'affected' ? 'affected' : 'not affected'}`).join('; ')
               : `None could be affected: ${str(investigation.data.noOtherReason)}`],
             ['Conclusion', str(investigation.data.conclusion)],
           ]} />
@@ -453,6 +453,7 @@ function ClassifyForm({ id, batchCheck, initial, correct, onDone, onCancel }: {
   });
   const [reason, setReason] = useState('');
   const [problems, setProblems] = useState<string[]>([]);
+  const [signing, setSigning] = useState(false);
   useEffect(() => {
     void api<NamedItem[]>('GET', '/api/deviation-types').then((t) => { setTypes(t.filter((x) => x.active)); setLoaded(true); });
     api<Person[]>('GET', '/api/people').then(setPeople, (err: Error) => setProblems([err.message]));
@@ -461,14 +462,22 @@ function ClassifyForm({ id, batchCheck, initial, correct, onDone, onCancel }: {
     e.preventDefault();
     const data = { ...f, typeId: Number(f.typeId), investigatorId: Number(f.investigatorId) };
     try {
-      if (correct) await correct(data, reason);
-      else await api('POST', `/api/deviations/${id}/classify`, data);
-      await onDone();
+      if (correct) {
+        await correct(data, reason);
+        await onDone();
+        return;
+      }
+      // DV-2: the classification is e-signed; the sign dialog shows what is signed.
+      if (!f.classification || !data.typeId || !data.investigatorId || !f.impact.trim() || (batchCheck === 'qa' && !f.productBatchChecked)) {
+        return setProblems([batchCheck === 'qa' && !f.productBatchChecked && f.classification && data.typeId && data.investigatorId && f.impact.trim() ? 'Confirm that product and batch were checked.' : 'Please fill in every field.']);
+      }
+      setSigning(true);
     } catch (err) {
       setProblems(problemsOf(err, correct && !reason.trim() ? 'Give the reason for the correction.' : 'Please fill in every field.'));
     }
   };
   return (
+    <>
     <form className="form" onSubmit={submit}>
       <fieldset className="choice">
         {(['minor', 'major', 'critical'] as const).map((k) => (
@@ -498,9 +507,22 @@ function ClassifyForm({ id, batchCheck, initial, correct, onDone, onCancel }: {
       {problems.length > 0 && <div className="error">{problems.map((p) => <p key={p}>{p}</p>)}</div>}
       <div className="actions">
         {correct && <button type="button" onClick={onCancel}>Cancel</button>}
-        <button className="primary" type="submit">{correct ? 'Save correction' : 'Save classification'}</button>
+        <button className="primary" type="submit">{correct ? 'Save correction' : 'Sign classification'}</button>
       </div>
     </form>
+      {/* Outside the form: a nested form would submit the page. */}
+      {signing && (
+        <SignDialog meaning="classified" what={`${CLASS_LABEL[f.classification] ?? ''} deviation, type ${types.find((t) => t.id === Number(f.typeId))?.name ?? ''}, investigator ${people.find((p) => p.id === Number(f.investigatorId))?.fullName ?? ''}.`}
+          onCancel={() => setSigning(false)}
+          onSign={async (cred) => {
+            await api('POST', `/api/deviations/${id}/classify`, { ...f, typeId: Number(f.typeId), investigatorId: Number(f.investigatorId), signature: cred });
+            setSigning(false);
+            await onDone();
+          }}>
+          <p className="small">Impact: {f.impact}</p>
+        </SignDialog>
+      )}
+    </>
   );
 }
 
@@ -525,6 +547,7 @@ function InvestigationForm({ d, initial, correct, onDone, onCancel }: {
   const [kt, setKt] = useState(emptyKt(start?.kt));
   const [faultTree, setFaultTree] = useState(emptyFaultTree(start?.faultTree));
   const critical = d.classification === 'critical';
+  const minor = d.classification === 'minor';
   const [rows, setRows] = useState<OtherRow[]>(Array.isArray(start?.otherBatches) ? (start.otherBatches as OtherRow[]) : []);
   const [reason, setReason] = useState('');
   const [problems, setProblems] = useState<string[]>([]);
@@ -579,7 +602,9 @@ function InvestigationForm({ d, initial, correct, onDone, onCancel }: {
     <form className="form" onSubmit={submit}>
       {draft && !initial && <p className="muted small">Continuing from draft {latestOf(d, 'investigation_draft')!.version}.</p>}
       {beforeTools && <p className="chip-warn small">This investigation was signed before the tools below were required. A correction completes them (Is / Is Not, 6M, 5 Whys, category).</p>}
-      <details className="tool" open>
+      {/* DV-11: a minor deviation needs the root cause, the 5 whys and the other batches only (minimum compliance). */}
+      {minor && <p className="muted small">Minor deviation: write the 5 whys, the root cause and the other batches checked. The other tools are for major and critical deviations.</p>}
+      {!minor && <><details className="tool" open>
         <summary>1. Is / Is Not: narrow the scope *</summary>
         <p className="muted small">For each line: where the problem is, where it is not, and what that tells you.</p>
         <IsIsNotTable value={isIsNot} onChange={setIsIsNot} />
@@ -590,9 +615,9 @@ function InvestigationForm({ d, initial, correct, onDone, onCancel }: {
         <SixMDiagram value={sixM} effect={title} onChange={setSixM} />
         {!correct && <AiSuggest deviationId={d.id}
           onAdd={(k, text) => setSixM((m) => ({ ...m, [k]: { ...m[k], checked: (m[k].checked.trim() ? `${m[k].checked.trim()}\n${text}` : text).slice(0, 2000) } }))} />}
-      </details>
+      </details></>}
       <details className="tool" open>
-        <summary>3. 5 Whys to the system cause *</summary>
+        <summary>{minor ? '1' : '3'}. 5 Whys to the system cause *</summary>
         <FiveWhysEdit value={fiveWhys} onChange={setFiveWhys} />
       </details>
       {d.labOos && <details className="tool" open>
@@ -604,7 +629,7 @@ function InvestigationForm({ d, initial, correct, onDone, onCancel }: {
         <p className="muted small">Start from the failure. Add the possible causes as branches (OR: any one is enough; AND: all are needed) and test each with evidence.</p>
         <FaultTreeEdit value={faultTree} onChange={setFaultTree} />
       </details>}
-      <details className="tool" open>
+      {!minor && <><details className="tool" open>
         <summary>Barrier analysis *</summary>
         <p className="muted small">Which checks should have stopped this (self-check, supervisor, IPQA, interlock)? Did each work, and if not, why?</p>
         <BarriersEdit value={barriers} onChange={setBarriers} />
@@ -612,7 +637,7 @@ function InvestigationForm({ d, initial, correct, onDone, onCancel }: {
       <details className="tool" open>
         <summary>FMEA: risk if the CAPA is not done *</summary>
         <FmeaEdit value={fmea} onChange={setFmea} old={isOldFmea(start?.fmea) ? start?.fmea : undefined} />
-      </details>
+      </details></>}
       <label>Root cause *<textarea rows={3} value={f.rootCause} onChange={(e) => setF({ ...f, rootCause: e.target.value })} /></label>
       <label>Root-cause category *
         <select value={f.rootCauseCategory} onChange={(e) => setF({ ...f, rootCauseCategory: e.target.value })}>
@@ -640,7 +665,7 @@ function InvestigationForm({ d, initial, correct, onDone, onCancel }: {
         <button type="button" onClick={() => setRows([...rows, { product: '', batch: '', outcome: 'not_affected' }])}>Add a batch checked</button>
         {rows.length === 0 && <label>Or: why no other batch or product could be affected<input value={f.noOtherReason} onChange={(e) => setF({ ...f, noOtherReason: e.target.value })} /></label>}
       </div>
-      <label>Conclusion *<textarea rows={3} value={f.conclusion} onChange={(e) => setF({ ...f, conclusion: e.target.value })} /></label>
+      <label>Conclusion{minor ? ' (optional)' : ' *'}<textarea rows={3} value={f.conclusion} onChange={(e) => setF({ ...f, conclusion: e.target.value })} /></label>
       {correct && <ReasonField value={reason} onChange={setReason} />}
       {problems.length > 0 && <div className="error" role="alert">{missing && <p><b>Still missing:</b></p>}{problems.map((p) => <p key={p}>{p}</p>)}</div>}
       {saved && !problems.length && <p className="muted small" role="status">{saved}</p>}

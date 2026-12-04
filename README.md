@@ -48,6 +48,9 @@ the trend view and PDF copies support reviews and inspections.
    CAPAs (its `capa_v1`) are shown and checked at closure. Earlier local CAPAs stay readable. No link = CAPAs here.
    The link to Operations, `OPS_DATABASE_URL` (D-66): each CPV signal QA sent to Deviations there (`cpv_signal_v1`) is
    filed once as a deviation in the area "Operations CPV (automatic)". No link = off.
+   The link to core's master data, `MASTER_DATA_DATABASE_URL` (D-69): the report form picks the room (`room_v1`) and the
+   equipment (`equipment_v1`, `instrument_v1`), and product codes are shown with their names (`product_v1`). No link = local
+   areas, equipment from the Logbook link (or typed), product codes only.
 7. Optional, the QMS product reads the CAPA register (D-40): give the read-only role `capa_report` a login,
    `ALTER ROLE capa_report LOGIN PASSWORD '...'` (typed by the site), and a `pg_hba` line for the QMS host only, followed by
    `host all capa_report all reject`. It can read `report.capa_v1` (CAPA number, status, due date, deviation number,

@@ -4,6 +4,8 @@ import { z } from 'zod';
 import type { Sql, Tx } from '../db.js';
 import { audit } from '../audit.js';
 import type { Sources } from '../readers/fetch.js';
+import { checkPlace } from '../readers/place.js';
+import { roomArea, type Room } from '../readers/masterdata.js';
 import { confirmPicks } from '../readers/picks.js';
 import type { BatchProduct } from '../readers/truebatch.js';
 import type { OosRef } from '../readers/lims.js';
@@ -181,6 +183,7 @@ export function investigationRoutes(app: FastifyInstance, sql: Sql, sources: Sou
     if (!data.success) return reply.code(400).send({ error: 'invalid_request', problems: problems(data.error) });
     const user = req.user as SessionUser;
     const oversee = can(user, 'deviations.qa.oversee');
+    let pickedRoom: Room | null = null;
     if (kind === 'report') {
       // D-57: a newly picked batch is checked in its TrueBatch product; one picked before and kept is not read again.
       const [prev] = await sql<{ data: { areaId?: number; products?: { product: string; batch: string; from?: BatchProduct | 'lims' }[]; oos?: OosRef } }[]>`
@@ -195,6 +198,14 @@ export function investigationRoutes(app: FastifyInstance, sql: Sql, sources: Sou
       }
       const picks = await confirmPicks(sources, r.products, prev?.data.products ?? []);
       if (picks.length) return reply.code(400).send({ error: 'invalid_request', problems: picks });
+      // DV-3, DV-4: a room or equipment newly picked is checked as on filing; an older area is kept when not changed.
+      const prevData = prev?.data as { equipment?: string; equipmentName?: string; equipmentNotListed?: boolean } | undefined;
+      const sameEquipment = (prevData?.equipment ?? '') === (r.equipment ?? '') && !r.equipmentNotListed;
+      const place = await checkPlace(sources, sameEquipment ? { ...r, equipment: '' } : r, false);
+      if ('problems' in place) return reply.code(400).send({ error: 'invalid_request', problems: place.problems });
+      Object.assign(r, place.data, sameEquipment ? { equipment: r.equipment, ...(prevData?.equipmentName ? { equipmentName: prevData.equipmentName } : {}) } : {});
+      if (!sameEquipment && !place.data.equipmentName) delete r.equipmentName;
+      pickedRoom = prev?.data.oos ? null : place.room;
     }
     const out = await sql.begin(async (tx) => {
       const d = await lockHeader(tx, id);
@@ -217,6 +228,11 @@ export function investigationRoutes(app: FastifyInstance, sql: Sql, sources: Sou
       }
       if (kind === 'report' && (data.data as ReportData).planned !== d.planned) return { status: 400, error: 'invalid_request', problems: ['Planned or unplanned cannot be changed.'] };
 
+      if (kind === 'report' && pickedRoom) {
+        const areaId = await roomArea(tx, user.id, pickedRoom);
+        if (!areaId) return { status: 400, error: 'invalid_request', problems: ['The area of this room was made inactive here. Ask your administrator.'] };
+        (data.data as ReportData).areaId = areaId;
+      }
       if (kind === 'report') {
         const [area] = await tx`select 1 from areas where id = ${(data.data as ReportData).areaId ?? 0} and active`;
         if (!area) return { status: 400, error: 'invalid_request', problems: ['Choose an area from the list.'] };

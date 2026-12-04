@@ -182,7 +182,7 @@ describe('data collection (S17)', () => {
   });
 
   it('DV-23: the equipment named in the report is looked up too: PM age and a breakdown before the event', async () => {
-    const id = (await report({ equipment: 'Tablet press PRESS-01' })).json().id as number;
+    const id = (await report({ equipment: 'PRESS-01' })).json().id as number;
     await call(t.app, c.us1!, 'POST', `/api/deviations/${id}/fetch`, {});
     const f = (await call(t.app, c.us1!, 'GET', `/api/deviations/${id}/fetches`)).json() as { source: string; data: { findings: string[]; entries: unknown[]; sops: unknown[] } }[];
     const lb = f.find((x) => x.source === 'logbook')!;

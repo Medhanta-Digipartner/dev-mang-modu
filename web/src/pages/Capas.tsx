@@ -2,9 +2,10 @@ import { actionWords } from '../../../server/words.js';
 import { useEffect, useState, type FormEvent } from 'react';
 import {
   api, ApiError, can, CAPA_STEP_CHIP, CAPA_STEP_LABEL, MEANING_LABEL, plantDate, plantTime, SOURCE_LABEL,
-  QMS_CLOSED, type Capa, type CapaItem, type Me, type QmsCapa, type QmsCapas,
+  QMS_CLOSED, qmsCapaDue, qmsCapaOwner, type Capa, type CapaItem, type Me, type QmsCapa, type QmsCapas,
 } from '../api.js';
 import { SignDialog } from '../components/SignDialog.js';
+import { useShown } from '../components/More.js';
 
 interface Person { id: number; fullName: string; username: string }
 // A 503 is a cut link ("Connection to core is off", D-44): its message is shown as it is.
@@ -13,14 +14,17 @@ const problemsOf = (err: unknown) => (err instanceof ApiError && err.problems.le
 const today = () => new Date(Date.now() + 5.5 * 3600_000).toISOString().slice(0, 10);
 
 export function CapaTable({ rows, onOpen, showSource = true }: { rows: CapaItem[]; onOpen: (id: number) => void; showSource?: boolean }) {
+  // DV-8: 25 at a time.
+  const [shown, more] = useShown(rows);
   if (rows.length === 0) return <p className="muted">No CAPAs here.</p>;
   return (
+    <>
     <table className="list">
       <thead>
         <tr><th>Number</th><th>What</th>{showSource && <th>Source</th>}<th>Owner</th><th>Status</th><th>Due</th></tr>
       </thead>
       <tbody>
-        {rows.map((c) => (
+        {shown.map((c) => (
           <tr key={c.id} className="click" onClick={() => onOpen(c.id)}>
             <td><button className="link">{c.number}</button></td>
             <td><span className="muted">{c.type === 'corrective' ? 'Corrective' : 'Preventive'} · </span>{c.description}
@@ -33,29 +37,36 @@ export function CapaTable({ rows, onOpen, showSource = true }: { rows: CapaItem[
         ))}
       </tbody>
     </table>
+    {more}
+    </>
   );
 }
 
 // D-63: the QMS's CAPAs, read-only (the QMS owns CAPA while it is linked); opened and worked on in the QMS.
 export function QmsCapaTable({ q }: { q: QmsCapas }) {
+  const [shown, more] = useShown(q.capas);
   if (q.off) return <div className="notice"><span className="chip chip-bad">ASSURE link off</span> {q.note}</div>;
   if (q.capas.length === 0) return <p className="muted">No CAPAs in ASSURE here.</p>;
   return (
+    <>
     <table className="list">
-      <thead><tr><th>Number</th><th>Title</th><th>Owner</th><th>Status</th><th>Due</th><th>Effective</th></tr></thead>
+      <thead><tr><th>Number</th><th>Title</th><th>Owner</th><th>Status</th><th>CAPA due</th><th>Effectiveness due</th><th>Effective</th></tr></thead>
       <tbody>
-        {q.capas.map((c: QmsCapa) => (
+        {shown.map((c: QmsCapa) => (
           <tr key={c.capa_number}>
             <td>{c.capa_number} <span className="chip chip-info">from ASSURE</span></td>
             <td>{c.title}{c.source_kind === 'deviation' && c.source_ref && !c.title.includes(c.source_ref) ? <span className="muted small"> · {c.source_ref}</span> : null}</td>
-            <td>{c.owner_name ?? '—'}</td>
+            <td>{qmsCapaOwner(c) ?? '—'}</td>
             <td><span className={`chip ${QMS_CLOSED.includes(c.status) ? 'chip-ok' : 'chip-info'}`}>{c.status_text}</span></td>
-            <td>{plantDate(c.due_date)}</td>
+            <td>{plantDate(qmsCapaDue(c))}</td>
+            <td>{plantDate(c.effectiveness_due_date ?? null)}</td>
             <td>{c.effective === null ? '—' : c.effective ? 'Yes' : 'No'}</td>
           </tr>
         ))}
       </tbody>
     </table>
+    {more}
+    </>
   );
 }
 

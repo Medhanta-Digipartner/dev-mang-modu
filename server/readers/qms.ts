@@ -39,14 +39,22 @@ export type QmsSource = Source & { url?: string };
 export interface QmsCapa {
   capa_number: string; title: string; status: string; status_text: string; source_kind: string; source_ref: string | null;
   owner_name: string | null; due_date: string | null; closed_at: string | null; effective: boolean | null; data_as_of: string | null;
+  // AS-5 (4 Dec 2026): ASSURE's later columns: the CAPA due date and the effectiveness-check due date apart, and the owner
+  // of the approved plan. Read through to_jsonb, so an older view without them still reads (they are then null).
+  capa_due_date: string | null; effectiveness_due_date: string | null; plan_owner_name: string | null;
 }
 /** Not counted as a CAPA of the deviation (closure check, counts): withdrawn in the QMS. */
 export const CANCELLED = 'cancelled';
+/** AS-5: the CAPA's own due date and owner (from the plan), with the older columns as the fallback. */
+export const capaDue = (c: QmsCapa) => c.capa_due_date ?? c.due_date;
+export const capaOwner = (c: QmsCapa) => c.plan_owner_name ?? c.owner_name;
 const OPEN_EXCLUDED = ['closed', CANCELLED];
 export const isOpen = (c: Pick<QmsCapa, 'status'>) => !OPEN_EXCLUDED.includes(c.status);
 
 const COLUMNS = `capa_number, title, status, status_text, source_kind, source_ref, owner_name, to_char(due_date, 'YYYY-MM-DD') as due_date,
-  closed_at, effective, data_as_of`;
+  closed_at, effective, data_as_of,
+  left(to_jsonb(c) ->> 'capa_due_date', 10) as capa_due_date, left(to_jsonb(c) ->> 'effectiveness_due_date', 10) as effectiveness_due_date,
+  to_jsonb(c) ->> 'plan_owner_name' as plan_owner_name`;
 export const REGISTER_LIMIT = 1000;
 
 async function read<T>(src: Source, f: (tx: Tx, view: string) => Promise<T>): Promise<T> {
@@ -58,12 +66,12 @@ async function read<T>(src: Source, f: (tx: Tx, view: string) => Promise<T>): Pr
 
 /** The QMS CAPAs raised for these deviations (source_kind deviation, source_ref = the deviation number). Throws when not readable. */
 export const capasFor = (src: Source, numbers: string[]) => read(src, (tx, v) => tx<QmsCapa[]>`
-  select ${tx.unsafe(COLUMNS)} from ${tx(v)} where source_kind = 'deviation' and source_ref = any(${numbers})
+  select ${tx.unsafe(COLUMNS)} from ${tx(v)} as c where source_kind = 'deviation' and source_ref = any(${numbers})
   order by due_date nulls last, capa_number`);
 
 /** The QMS CAPA register, newest due first, at most REGISTER_LIMIT rows. Throws when not readable. */
 export const allCapas = (src: Source) => read(src, (tx, v) => tx<QmsCapa[]>`
-  select ${tx.unsafe(COLUMNS)} from ${tx(v)} order by (status in ('closed', 'cancelled')), due_date nulls last, capa_number desc limit ${REGISTER_LIMIT}`);
+  select ${tx.unsafe(COLUMNS)} from ${tx(v)} as c order by (status in ('closed', 'cancelled')), due_date nulls last, capa_number desc limit ${REGISTER_LIMIT}`);
 
 /** Open QMS CAPAs per deviation number, or null when the QMS is not linked or not answering (callers keep the local count). */
 export async function openCounts(src: Source | undefined, numbers: string[], log: (m: string) => void = () => {}): Promise<Map<string, number> | null> {

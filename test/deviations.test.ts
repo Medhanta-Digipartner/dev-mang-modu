@@ -171,7 +171,7 @@ describe('planned deviations', () => {
     expect(ok.statusCode, ok.body).toBe(200);
     d = await get(id);
     expect(d.step).toBe('investigation');
-    expect(d.signatures).toEqual([expect.objectContaining({ meaning: 'approved', printedName: 'QA1' })]);
+    expect(d.signatures).toEqual([expect.objectContaining({ meaning: 'classified', printedName: 'QA1' }), expect.objectContaining({ meaning: 'approved', printedName: 'QA1' })]);
   });
 
   it('DV-02: QA can reject a planned deviation with a reason; a plain user cannot approve', async () => {
@@ -259,6 +259,7 @@ describe('records', () => {
     const d = await get(id);
     expect(d.history.map((h: { action: string; actor: string }) => [h.action, h.actor])).toEqual([
       ['deviation.reported', 'US1'],
+      ['signed.classified', 'QA1'],
       ['deviation.classified', 'QA1'],
     ]);
   });
@@ -302,15 +303,15 @@ describe('review fixes (S2)', () => {
 
   it('DV-03: an Admin adds the usual deviation types in one click (audited; missing ones only), so QA can classify', async () => {
     expect((await call(t.app, c.qa1!, 'POST', '/api/deviation-types/defaults')).statusCode).toBe(403);
-    await call(t.app, c.admin1!, 'POST', '/api/deviation-types', { name: 'cleaning' });   // already there under another case
+    await call(t.app, c.admin1!, 'POST', '/api/deviation-types', { name: 'equipment' });   // already there under another case
     const first = await call(t.app, c.admin1!, 'POST', '/api/deviation-types/defaults');
     expect(first.statusCode, first.body).toBe(200);
-    expect(first.json().added).toEqual(['Process (manufacturing)', 'Equipment and facility', 'Materials', 'Environment and utilities', 'Documentation and records', 'Laboratory / OOS']);
+    expect(first.json().added).toEqual(['Process (manufacturing)', 'Packing', 'QC laboratory', 'Facility / utility', 'Material', 'Documentation', 'Other']);
     expect((await call(t.app, c.admin1!, 'POST', '/api/deviation-types/defaults')).json().added).toEqual([]);
     const types = (await call(t.app, c.qa1!, 'GET', '/api/deviation-types')).json() as { id: number; name: string; labOos: boolean }[];
-    expect(types.filter((x) => x.labOos).map((x) => x.name)).toEqual(['Laboratory / OOS']);
+    expect(types.filter((x) => x.labOos).map((x) => x.name)).toEqual(['QC laboratory']);
     const audited = await t.owner`select count(*)::int as n from audit_log where action = 'deviation_type.created' and (new_value->>'default')::boolean`;
-    expect(audited[0]!.n).toBe(6);
+    expect(audited[0]!.n).toBe(7);
     const id = (await call(t.app, c.us1!, 'POST', '/api/deviations', report())).json().id;
     const res = await call(t.app, c.qa1!, 'POST', `/api/deviations/${id}/classify`, {
       classification: 'minor', typeId: types.find((x) => x.name === 'Process (manufacturing)')!.id, impact: 'This batch only.', investigatorId: ids.us2, productBatchChecked: true });

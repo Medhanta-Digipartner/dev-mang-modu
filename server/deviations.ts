@@ -52,6 +52,11 @@ export const reportData = z
     // D-61: an OOS report's area is set by the server (the QC laboratory area); any other report chooses one.
     areaId: z.number().int().positive().optional(),
     equipment: z.string().trim().max(200).default(''),
+    // DV-4: equipment picked from the list (master data or LEAD); typed only with this tick. The name comes with the pick.
+    equipmentNotListed: z.boolean().default(false),
+    equipmentName: z.string().trim().max(200).optional(),
+    // DV-3: the room picked from core's master data (its code); the server sets areaId to the room's area on filing.
+    room: z.string().trim().max(60).optional(),
     eventAt: z.string().datetime({ offset: true }),
     products: z.array(reportProduct).max(20),
     noBatch: z.boolean().default(false),
@@ -64,10 +69,12 @@ export const reportData = z
     // D-60: the LIMS OOS whose phase II this deviation investigates. Only its id is taken from the form: the server reads
     // the OOS from LIMS on filing and keeps it here as read (number, product or material, lot, test, result, limit,
     // phase I outcome); a correction keeps the OOS of the first version.
-    oos: z.object({ id: z.string().uuid('Pick the OOS from the list.') }).passthrough().optional(),
+    // DV-1 (4 Dec 2026): QLIMS ids are not all RFC 4122 UUIDs (version digit 0), so the id is any non-empty text; it is
+    // checked by reading it from QLIMS's oos_v1 (pickOos), never by its shape.
+    oos: z.object({ id: z.string({ error: 'Pick the OOS from the list.' }).trim().min(1, 'Pick the OOS from the list.').max(100, 'Pick the OOS from the list.') }).passthrough().optional(),
   })
   .superRefine((d, ctx) => {
-    if (!d.oos && !d.areaId) ctx.addIssue({ code: 'custom', path: ['areaId'], message: 'Choose an area from the list.' });
+    if (!d.oos && !d.areaId && !d.room) ctx.addIssue({ code: 'custom', path: ['areaId'], message: 'Choose an area from the list.' });
     // D-60: an OOS brings its lot (read from LIMS on filing).
     if (d.products.length === 0 && !d.noBatch && !d.oos) ctx.addIssue({ code: 'custom', path: ['products'], message: 'Give the product and batch, or tick "no product or batch concerned".' });
     if (d.products.length > 0 && d.noBatch) ctx.addIssue({ code: 'custom', path: ['noBatch'], message: 'Either list products and batches or tick "none", not both.' });
@@ -257,38 +264,48 @@ export const faultTreeData = z.object({
   }
 });
 // Which context-dependent tools a deviation needs (D-33): KT for lab / OOS types, the fault tree when critical.
+// DV-11 (4 Dec 2026, minimum compliance): a minor deviation needs only the root cause, the 5 whys and the other batches;
+// Is / Is Not, the 6M fishbone, the barrier analysis, the FMEA and the conclusion are needed for major and critical ones.
 // Returns the problems and the data to store: a tool that applies is stored as checked (trimmed, known fields
 // only); a tool that does not apply is kept only if it is valid (e.g. from before a reclassification), else dropped.
-export function applyContext<T extends { kt?: unknown; faultTree?: unknown }>(d: T, ctx: { labOos: boolean; critical: boolean }): { problems: string[]; data: T } {
+export type ToolContext = { labOos: boolean; critical: boolean; minor?: boolean };
+type ToolKeys = { kt?: unknown; faultTree?: unknown; isIsNot?: unknown; sixM?: unknown; barriers?: unknown; fmea?: unknown; conclusion?: unknown };
+export function applyContext<T extends ToolKeys>(d: T, ctx: ToolContext): { problems: string[]; data: T } {
   const problems: string[] = [];
   const data = { ...d };
-  for (const [key, schema, needed] of [['kt', ktData, ctx.labOos], ['faultTree', faultTreeData, ctx.critical]] as const) {
+  const full = !ctx.minor;
+  for (const [key, schema, needed] of [
+    ['isIsNot', isIsNotData, full], ['sixM', sixMData, full], ['barriers', barriersData, full], ['fmea', fmeaData, full],
+    ['kt', ktData, ctx.labOos], ['faultTree', faultTreeData, ctx.critical],
+  ] as const) {
     const r = (schema as z.ZodTypeAny).safeParse(d[key]);
     if (r.success) data[key] = r.data;
     else if (needed) problems.push(...r.error.issues.map((i) => i.message));
     else delete data[key];
   }
+  if (full && !String(d.conclusion ?? '').trim()) problems.push('Conclusion: required.');
   return { problems, data };
 }
-export const contextProblems = (d: { kt?: unknown; faultTree?: unknown }, ctx: { labOos: boolean; critical: boolean }) => applyContext(d, ctx).problems;
-export async function investigationContext(tx: Tx | Sql, deviationId: number) {
+export const contextProblems = (d: ToolKeys, ctx: ToolContext) => applyContext(d, ctx).problems;
+export async function investigationContext(tx: Tx | Sql, deviationId: number): Promise<ToolContext & { minor: boolean }> {
   const [r] = await tx<{ lab_oos: boolean | null; classification: string | null }[]>`
     select t.lab_oos, d.classification from deviations d
     left join latest_sections c on c.deviation_id = d.id and c.kind = 'classification'
     left join deviation_types t on t.id::text = c.data->>'typeId'
     where d.id = ${deviationId}`;
-  return { labOos: !!r?.lab_oos, critical: r?.classification === 'critical' };
+  return { labOos: !!r?.lab_oos, critical: r?.classification === 'critical', minor: r?.classification === 'minor' };
 }
 
 // DV-04 to DV-07: the investigation, signed by the investigator.
 export const investigationData = z
   .strictObject({
-    isIsNot: isIsNotData,
-    sixM: sixMData,
+    // DV-11: checked by applyContext (needed for major and critical deviations).
+    isIsNot: z.unknown().optional(),
+    sixM: z.unknown().optional(),
     fiveWhys: fiveWhysData,
     rootCauseCategory: z.enum(ROOT_CAUSE_CATEGORIES, { error: () => 'Choose the root-cause category.' }),
-    barriers: barriersData,
-    fmea: fmeaData,
+    barriers: z.unknown().optional(),
+    fmea: z.unknown().optional(),
     // Checked against the deviation by contextProblems (lab / OOS type, critical).
     kt: z.unknown().optional(),
     faultTree: z.unknown().optional(),
@@ -302,7 +319,8 @@ export const investigationData = z
     // DV-06 / 211.192: other batches and products checked, or why none could be associated.
     otherBatches: z.array(productBatch.extend({ outcome: z.enum(['affected', 'not_affected']) })).max(50),
     noOtherReason: z.string().trim().max(2000).default(''),
-    conclusion: text(5000),
+    // DV-11: required for major and critical deviations (applyContext).
+    conclusion: z.string().trim().max(5000).default(''),
   })
   .superRefine((d, ctx) => {
     if (d.humanError && !d.humanErrorJustification) ctx.addIssue({ code: 'custom', path: ['humanErrorJustification'], message: 'Explain why human error is the cause and how process, procedure or system causes were ruled out.' });
