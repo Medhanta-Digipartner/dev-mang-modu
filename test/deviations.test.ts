@@ -318,6 +318,16 @@ describe('review fixes (S2)', () => {
     expect(res.statusCode, res.body).toBe(200);
   });
 
+  it('R8-5 admin / system accounts and people without a Deviations right are not offered as investigator or CAPA owner', async () => {
+    const sa = await seedUser(t.owner, 'superadmin', ['qa']);
+    const none = await seedUser(t.owner, 'noright', ['user']);
+    directory.get('noright')!.permissions = ['qms.document.read'];   // core took the Deviations rights away
+    const people = (await call(t.app, c.qa1!, 'GET', '/api/people')).json() as { id: number }[];
+    expect(people.map((p) => p.id)).toContain(ids.us2);
+    expect(people.map((p) => p.id)).not.toContain(sa);
+    expect(people.map((p) => p.id)).not.toContain(none);
+  });
+
   it('PL-08 refuses an inactive or unknown item: a person core lists as inactive is not offered or accepted as investigator', async () => {
     const locked = await seedUser(t.owner, 'lockedinv', ['user']);
     directory.get('lockedinv')!.active = false;   // deactivated in core (PL-08)

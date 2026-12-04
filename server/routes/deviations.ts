@@ -6,7 +6,7 @@ import type { Sources } from '../readers/fetch.js';
 import { confirmPicks } from '../readers/picks.js';
 import { withQmsOpen } from '../readers/qms.js';
 import { LIMS_AREA_OFF, limsArea, OOS_PREFIX, oosProduct, pickOos, type OosRef } from '../readers/lims.js';
-import { assignable } from '../people.js';
+import { ADMIN_LOGIN, ADMIN_NAME, assignable } from '../people.js';
 import { checkPlace } from '../readers/place.js';
 import { productCodesNamed, productLabel, productNames, roomArea, type Room } from '../readers/masterdata.js';
 import { can, parseId, requirePermission, type SessionUser } from '../auth.js';
@@ -242,12 +242,15 @@ export function deviationRoutes(app: FastifyInstance, sql: Sql, sources: Sources
 
   // People who can investigate or own a CAPA, for the pick lists: people who signed on here with a Deviations code
   // (or were moved), and whom core lists as active now (PL-08; a cut link gives "Connection to core is off").
+  // R8-5: without admin / system accounts, and only people core lists with a Deviations right (when readable).
   app.get('/api/people', reader, async () => {
     const rows = await sql<{ id: number; fullName: string; username: string; employee_id: string }[]>`
       select u.id::int, u.full_name as "fullName", u.username, u.employee_id::text from users u
-      where u.employee_id is not null order by u.full_name`;
-    const active = await app.people.active(rows.map((r) => r.employee_id));
-    return rows.filter((r) => active.has(r.employee_id)).map(({ employee_id: _, ...r }) => r);
+      where u.employee_id is not null and u.username !~* ${ADMIN_LOGIN} and u.full_name !~* ${ADMIN_NAME} order by u.full_name`;
+    const ids = rows.map((r) => r.employee_id);
+    const active = await app.people.active(ids);
+    const granted = (await app.people.granted?.(ids)) ?? null;
+    return rows.filter((r) => active.has(r.employee_id) && (!granted || granted.has(r.employee_id))).map(({ employee_id: _, ...r }) => r);
   });
 
   // DV-03, DV-20: QA classifies; the reporter cannot classify their own deviation (independent check).

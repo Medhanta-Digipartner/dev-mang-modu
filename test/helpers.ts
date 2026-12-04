@@ -85,6 +85,8 @@ export function fakePeople(people = directory): FakePeople {
       if (f.cut) throw new PeopleOff();
       return new Set([...people.values()].filter((p) => p.active && ids.includes(p.sub)).map((p) => p.sub));
     },
+    granted: async (ids) => new Set([...people.values()].filter((p) => ids.includes(p.sub) && p.permissions.some((c) => c.startsWith('deviations.')))
+      .map((p) => p.sub)),
   };
   return f;
 }

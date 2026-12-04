@@ -7,7 +7,14 @@ import type { Sql, Tx } from './db.js';
 export interface People {
   /** The core employee ids among `ids` that core lists as active. */
   active(ids: string[]): Promise<Set<string>>;
+  /** R8-5: the core employee ids among `ids` holding any Deviations right (identity's report.permission_grant_v1);
+   *  null when that view is not readable (not linked yet): then nobody is left out for it. */
+  granted?(ids: string[]): Promise<Set<string> | null>;
 }
+
+/** R8-5: admin / system accounts (by login or name, PostgreSQL regex) are never offered as investigator or CAPA owner. */
+export const ADMIN_LOGIN = 'admin|^root$|^system|^svc[._-]|^service[._-]';
+export const ADMIN_NAME = '\\madmin|\\msystem\\M';
 
 export const CONNECTION_OFF = 'Connection to core is off. Ask your administrator.';
 export class ConnectionOff extends Error {
@@ -37,6 +44,19 @@ export function sqlPeople(identity: Sql): People {
       } catch (e) {
         if (isCut(e)) throw new ConnectionOff();
         throw e;
+      }
+    },
+    granted: async (ids) => {
+      if (!ids.length) return new Set();
+      try {
+        const rows = await identity.begin('read only', async (tx) => {
+          await tx`set local statement_timeout = '5s'`;
+          return tx<{ id: string }[]>`select distinct employee_id::text as id from report.permission_grant_v1
+            where employee_id = any(${ids}::uuid[]) and product = 'deviations'`;
+        });
+        return new Set(rows.map((r) => r.id));
+      } catch {
+        return null;
       }
     },
   };
