@@ -109,7 +109,9 @@ OOS). They are read through `to_jsonb` (a view without them still reads; they ar
 room's area (an area named with the room code, or "<room> <room name>" made the first time, audited `area.created`
 automatic) instead of the QC laboratory. Without them an EM OOS (item kind ROOM, ...) calls its `lot_number` the point.
 Optional (other products part 3, A-1): `report.instrument_use_v1` (`batch_number` = the analysis number, `equipment_code`,
-`room_code`, `started_at`). The OOS pick names the instrument last used in the OOS's analysis and its room, and the form
+`room_code`, `started_at`; `equipment_type` and `step_name` read as JSON when there). The OOS pick names the instrument
+where the OOS's test ran and its room (R7-13): of the uses whose `step_name` names the OOS test, the newest that is not a
+balance, else the newest balance; no use of that test = nothing prefilled (the room is picked by hand). The form
 prefills the master-data room with it; a new OOS report with a room picked is filed in that room's area (as any report)
 and keeps `room`. Without the view (not linked) nothing is prefilled and the OOS is filed as above.
 

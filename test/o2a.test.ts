@@ -143,7 +143,7 @@ describe('DIVE fixes, other products part 2 (4 Dec 2026)', () => {
     expect(stop('Shift roster checked')).toBe('Shift roster checked.');
     expect(valueWords({ verdict: 'ruled_out', checked: 'Roster.' })).toBe('Verdict: ruled out; Checked: Roster');
     expect(valueWords({ batchCheck: 'picked', rootCauseCategory: 'equipment', classification: 'major' }))
-      .toBe('Batch check: picked from the batch record (checked automatically); Root-cause category: Equipment; Classification: Major');
+      .toBe('Batch check: picked, not typed (checked automatically); Root-cause category: Equipment; Classification: Major');
     expect(valueWords({ products: [{ from: 'truebatch', batch: 'TB260034', product: 'FG-LMT50' }], qmsCapas: ['QCAPA-2026-0009'] }))
       .toBe('Products: (TB260034 of FG-LMT50 (picked from TrueBatch Tablets)); CAPAs in ASSURE: (QCAPA-2026-0009)');
   });

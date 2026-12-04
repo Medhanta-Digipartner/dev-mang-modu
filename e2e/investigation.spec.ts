@@ -110,8 +110,9 @@ test('DV-21: a file is attached and listed; withdrawing keeps it listed with the
   await page.getByRole('button', { name: number }).click();
   await page.getByLabel(/^Attach a file/).setInputFiles({ name: 'ipc-printout.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4 IPC') });
   await expect(page.getByRole('link', { name: 'ipc-printout.pdf' })).toBeVisible();
-  page.once('dialog', (d) => void d.accept('Wrong printout'));
   await page.getByRole('button', { name: 'Withdraw' }).click();
+  await page.getByLabel(/^Reason for withdrawing this file/).fill('Wrong printout');
+  await page.getByRole('button', { name: 'OK' }).click();
   await expect(page.getByText('withdrawn: Wrong printout')).toBeVisible();
 });
 

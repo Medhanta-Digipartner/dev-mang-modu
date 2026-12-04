@@ -1,18 +1,21 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { api, ApiError, type NamedItem, type Settings } from '../api.js';
+import { useReason } from '../components/ReasonDialog.js';
 
-const ask = (what: string) => window.prompt(`Reason for ${what} (e.g. change control number):`)?.trim();
+// R7-12: the reason is asked in an in-app dialog.
+const question = (what: string) => `Reason for ${what} (e.g. change control number)`;
 
 // Admin: site name, target closure days (D-10) and the two short lists (D-12). Every change is audited (CP-07).
 export function Admin() {
   const [s, setS] = useState<Settings | null>(null);
   const [notice, setNotice] = useState('');
+  const [ask, reasonDialog] = useReason();
   useEffect(() => {
     void api<Settings>('GET', '/api/settings').then(setS);
   }, []);
   const save = async (e: FormEvent) => {
     e.preventDefault();
-    const reason = ask('changing the settings');
+    const reason = await ask(question('changing the settings'));
     if (!reason || !s) return;
     await api('PUT', '/api/settings', { ...s, reason });
     setNotice('Settings saved.');
@@ -22,6 +25,7 @@ export function Admin() {
   return (
     <>
       <h1>Admin</h1>
+      {reasonDialog}
       {notice && <p className="notice">{notice}</p>}
       <form className="card" onSubmit={save}>
         <h2>Site and target dates</h2>
@@ -74,6 +78,7 @@ function List({ title, path }: { title: string; path: string }) {
   const [items, setItems] = useState<NamedItem[]>([]);
   const [name, setName] = useState('');
   const [error, setError] = useState('');
+  const [ask, reasonDialog] = useReason();
   const load = async () => setItems(await api<NamedItem[]>('GET', `/api/${path}`));
   useEffect(() => {
     void load();
@@ -91,7 +96,7 @@ function List({ title, path }: { title: string; path: string }) {
   };
   // S14 (D-36): a lab / OOS type makes its investigations use the KT checklist.
   const toggleLab = async (i: NamedItem & { labOos?: boolean }) => {
-    const reason = ask(`${i.labOos ? 'unmarking' : 'marking'} ${i.name} as a lab / OOS type`);
+    const reason = await ask(question(`${i.labOos ? 'unmarking' : 'marking'} ${i.name} as a lab / OOS type`));
     if (!reason) return;
     await api('PATCH', `/api/deviation-types/${i.id}/lab`, { labOos: !i.labOos, reason });
     await load();
@@ -104,13 +109,14 @@ function List({ title, path }: { title: string; path: string }) {
     await load();
   };
   const toggle = async (i: NamedItem) => {
-    const reason = ask(`${i.active ? 'deactivating' : 'reactivating'} ${i.name}`);
+    const reason = await ask(question(`${i.active ? 'deactivating' : 'reactivating'} ${i.name}`));
     if (!reason) return;
     await api('PATCH', `/api/${path}/${i.id}`, { active: !i.active, reason });
     await load();
   };
   return (
     <section className="card">
+      {reasonDialog}
       <h2>{title}</h2>
       <form className="row" onSubmit={add}>
         <input aria-label={`New ${title.toLowerCase()}`} placeholder="Name" value={name} onChange={(e) => setName(e.target.value)} />

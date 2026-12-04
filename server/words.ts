@@ -118,11 +118,23 @@ export const CLASS_WORDS: Record<string, string> = { minor: 'Minor', major: 'Maj
 export const NOT_CLASSIFIED = 'Not classified';
 export const BATCH_CHECK_WORDS: Record<string, string> = {
   qa: 'checked by QA against the batch record (typed by hand)',
-  picked: 'picked from the batch record (checked automatically)',
+  picked: 'picked, not typed (checked automatically)',
   none: 'no product or batch concerned',
 };
 /** Where a batch came from (D-57, D-60, D-66), in words. */
 export const fromWords = (from: string) => (PRODUCT_NAME as Record<string, string>)[from] ?? ({ lims: 'QLIMS', ops: 'Operations' } as Record<string, string>)[from] ?? from;
+/**
+ * R7-14: the "picked" batch check in words, by where the report's batches came from (its products' `from`): a TrueBatch
+ * product = "the batch record", an OOS lot = "the QLIMS/MMS lot", Operations = "Operations". Unknown: the batch record.
+ */
+export const pickedWords = (froms: unknown[]) => {
+  const where = [...new Set(froms.map((f) => (f === 'lims' ? 'the QLIMS/MMS lot' : f === 'ops' ? 'Operations' : 'the batch record')))];
+  return `picked from ${where.length ? where.join(' and ') : 'the batch record'} (checked automatically)`;
+};
+/** The `from` of each product row of a report's data. */
+export const reportFroms = (report: unknown) =>
+  (Array.isArray((report as { products?: unknown } | undefined)?.products) ? (report as { products: { from?: unknown }[] }).products : [])
+    .map((p) => p?.from).filter(Boolean);
 const VALUE_WORDS: Record<string, Record<string, string>> = {
   verdict: { ruled_in: 'ruled in', ruled_out: 'ruled out' },
   worked: { yes: 'worked', no: 'did not work', not_present: 'not present' },

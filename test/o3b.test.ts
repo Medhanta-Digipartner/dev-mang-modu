@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { buildApp } from '../server/app.js';
 import { TEST_PROOF_KEY, call, fakePeople, fakeSignOn, freshDb, login, seedUser, type TestApp } from './helpers.js';
 import { valueWords } from '../server/words.js';
+import { testInstrument } from '../server/readers/lims.js';
 
 // Other products part 3 (4 Dec 2026), DIVE leftovers A-1, A-2, A-5. Stand-in schemas carry core's master data views and
 // QLIMS's oos_v1 and instrument_use_v1 (its batch_number is the analysis number).
@@ -31,9 +32,15 @@ beforeAll(async () => {
     insert into ${S.lims}.oos_v1 values
       ('${OOS.a}', 'OOS260101', 'LS2601001', 'E26-9001', 'MATERIAL', 'EXC-EX-01', 'Example cellulose', 'LA2609001', 'Loss on drying', 9.0, '%', '9.0 %', 'NMT 7.0 %', 'OPEN', true, null, '${opened}'),
       ('${OOS.b}', 'OOS260102', 'LS2601002', 'E26-9002', 'MATERIAL', 'EXC-EX-01', 'Example cellulose', 'LA2609002', 'Loss on drying', 8.0, '%', '8.0 %', 'NMT 7.0 %', 'OPEN', true, null, '${opened}');
-    create table ${S.lims}.instrument_use_v1 (batch_number text, equipment_code text, room_code text, started_at timestamptz);
-    insert into ${S.lims}.instrument_use_v1 values ('LA2609001', 'IN-BAL-01', 'RM-110', now() - interval '2 hours'),
-      ('LA2609001', 'EQQ-OV-01', 'RM-604', now() - interval '1 hour');
+    create table ${S.lims}.instrument_use_v1 (batch_number text, equipment_code text, equipment_type text, room_code text, step_name text, started_at timestamptz);
+    -- R7-13: the oven of the LOD test is used before the last balance weighing, and a later test uses another instrument:
+    -- the OOS (Loss on drying) names the oven, not the newest instrument of the analysis or the balance.
+    insert into ${S.lims}.instrument_use_v1 values
+      ('LA2609001', 'IN-BAL-01', 'Balance', 'RM-110', 'Loss on drying › Loss on drying / residue on ignition', now() - interval '3 hours'),
+      ('LA2609001', 'EQQ-OV-01', 'Hot air oven', 'RM-604', 'Loss on drying › Loss on drying / residue on ignition', now() - interval '150 minutes'),
+      ('LA2609001', 'IN-BAL-01', 'Balance', 'RM-110', 'Loss on drying › Loss on drying / residue on ignition', now() - interval '2 hours'),
+      ('LA2609001', 'IN-KF-01', 'KF titrator', 'RM-110', 'Water (KF) › Titration', now() - interval '1 hour'),
+      ('LA2609002', 'IN-KF-01', 'KF titrator', 'RM-110', 'Water (KF) › Titration', now() - interval '1 hour');
     create table ${S.bare}.oos_v1 as select * from ${S.lims}.oos_v1;
   `);
   const make = async (sources: object) => {
@@ -65,6 +72,7 @@ describe('DIVE leftovers, other products part 3 (4 Dec 2026)', () => {
     const list = (await call(t.app, c.qao3!, 'GET', '/api/oos')).json();
     const a = list.oos.find((o: { number: string }) => o.number === 'OOS260101');
     expect(a).toMatchObject({ instrument: 'EQQ-OV-01', instrumentRoom: 'RM-604' });
+    // R7-13: LA2609002 used only an instrument of another test: nothing prefilled (the room is picked by hand).
     expect(list.oos.find((o: { number: string }) => o.number === 'OOS260102').instrumentRoom).toBeUndefined();
     const bare = (await call(noUse, c.noUse!, 'GET', '/api/oos')).json();
     expect(bare.oos).toHaveLength(2);
@@ -95,6 +103,18 @@ describe('DIVE leftovers, other products part 3 (4 Dec 2026)', () => {
       { name: 'QC laboratory', rooms: ['RM-110 Balance room', 'RM-604 Wet chemistry laboratory'] },
     ]);
     expect((await call(noUse, c.noUse!, 'GET', '/api/master-areas')).json().areas).toBeNull();
+  });
+
+  it('R7-13: the instrument of the OOS test: not a balance when another instrument ran it; a balance alone; none for another test', () => {
+    const use = (code: string, type: string, room: string, stepName: string) => ({ code, type, room, stepName });
+    const lod = 'Loss on drying › Loss on drying / residue on ignition';
+    const uses = [use('IN-KF-01', 'KF titrator', 'RM-110', 'Water (KF) › Titration'), use('IN-BAL-01', 'Balance', 'RM-110', lod),
+      use('EQQ-HAO-01', 'Hot air oven', 'RM-604', lod)];
+    expect(testInstrument(uses, 'Loss on drying')?.code).toBe('EQQ-HAO-01');
+    expect(testInstrument(uses, 'Water (KF)')?.code).toBe('IN-KF-01');
+    expect(testInstrument([uses[1]!], 'Loss on drying')?.room).toBe('RM-110');
+    expect(testInstrument(uses, 'Assay')).toBeUndefined();
+    expect(testInstrument(uses, '')).toBeUndefined();
   });
 
   it('A-5: the QA product and batch check reads "done" / "not done"', () => {

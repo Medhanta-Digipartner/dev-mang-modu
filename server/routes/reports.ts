@@ -8,7 +8,7 @@ import { fields, heading, plant, render, t, table } from '../pdf.js';
 import { BATCH_PRODUCTS, PRODUCT_NAME } from '../readers/products.js';
 import { capaDue, capaOwner, withQmsOpen, type QmsCapa, type QmsSource } from '../readers/qms.js';
 import { fmeaLine } from '../fmea.js';
-import { CLASS_WORDS, MEANING_WORDS, NOT_CLASSIFIED, STEP_WORDS, actionWords, oosWhat, plantDay, stop, titleText, valueWords, type OosWhere } from '../words.js';
+import { CLASS_WORDS, MEANING_WORDS, NOT_CLASSIFIED, STEP_WORDS, actionWords, oosWhat, pickedWords, plantDay, reportFroms, stop, titleText, valueWords, type OosWhere } from '../words.js';
 
 // D-57, D-59: a kept copy is named by its source (each TrueBatch product from the one list; Batchwright's older copies).
 const SOURCE_NAME: Record<string, string> = { batchwright: 'Batch record (earlier system, retired)', ...Object.fromEntries(BATCH_PRODUCTS.map((p) => [p, `Batch record (${PRODUCT_NAME[p]})`])) };
@@ -316,7 +316,10 @@ export function reportRoutes(app: FastifyInstance, sql: Sql, qms?: QmsSource) {
         // A draft is never current or superseded: it is a saved working copy (D-35).
         const state = kind === 'investigation_draft' ? ' (draft, not signed)' : latestIds.has(v.id) ? ' (current)' : ' (superseded by a correction)';
         content.push(t(`${kind === 'investigation_draft' ? 'Draft' : 'Version'} ${v.version}${state} · ${val(v.savedBy)} · ${plant(v.savedAt as string)}${v.reason ? ` · reason: ${v.reason}` : ''}`, { bold: true, fontSize: 8, margin: [0, 4, 0, 2] }));
-        content.push(fields(dataRows(v.data as Row, names, products)));
+        // R7-14: "picked from" names where the batches came from (the batch record, the QLIMS/MMS lot, Operations).
+        const data = kind === 'classification' && (v.data as Row)?.batchCheck === 'picked'
+          ? { ...(v.data as Row), batchCheck: pickedWords(reportFroms(d.sections.find((x) => x.kind === 'report' && x.latest)?.data)) } : v.data as Row;
+        content.push(fields(dataRows(data, names, products)));
         for (const g of d.signatures.filter((x) => x.sectionId === v.id)) {
           content.push(t(`Signed: ${MEANING[String(g.meaning)] ?? g.meaning} · ${val(g.printedName)} · ${plant(g.signedAt as string)}${latestIds.has(v.id) ? '' : ' (superseded)'}`, { fontSize: 8, margin: [0, 2, 0, 0] }));
         }

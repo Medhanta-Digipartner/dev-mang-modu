@@ -1,4 +1,4 @@
-import { actionWords, titleText, valueWords } from '../../../server/words.js';
+import { actionWords, pickedWords, reportFroms, titleText, valueWords } from '../../../server/words.js';
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import { FISHBONE, Fishbone, SixMDiagram, emptyFishbone, emptySixM, hasFishbone } from '../components/Fishbone.js';
 import {
@@ -14,6 +14,7 @@ import {
   type Deviation, type Me, type NamedItem, type SectionVersion,
 } from '../api.js';
 import { SignDialog } from '../components/SignDialog.js';
+import { useReason } from '../components/ReasonDialog.js';
 import { ANSWER_LABEL, ReportForm, oosText, type Oos, type ReportValues } from './ReportForm.js';
 import { isOldFmea } from '../../../server/fmea.js';
 import { CapaTable, QmsCapaTable, RaiseForm, RaiseInQms, useQms } from './Capas.js';
@@ -183,7 +184,7 @@ export function DeviationPage({ me, id, onBack, onOpenCapa, onOpenDeviation }: {
         {classification && correcting !== 'classification' ? (
           <Classified d={d} c={classification} />
         ) : (classification && correcting === 'classification') || (d.step === 'classification' && classifier) ? (
-          <ClassifyForm id={d.id} batchCheck={batchCheckOf(d)} initial={classification?.data} correct={classification ? correct('classification') : undefined}
+          <ClassifyForm id={d.id} batchCheck={batchCheckOf(d)} froms={reportFroms(reportData(d))} initial={classification?.data} correct={classification ? correct('classification') : undefined}
             onDone={async () => { setCorrecting(null); await load(); }} onCancel={() => setCorrecting(null)} />
         ) : (
           <p className="muted">{d.reporterId === me.id && holds(me, 'deviations.deviation.classify') ? 'You reported this deviation, so another QA person classifies it.' : 'Waiting for QA.'}</p>
@@ -406,9 +407,10 @@ function Closure({ d, me, onOpenCapa, onChange }: { d: Deviation; me: Me; onOpen
 }
 
 // D-58: how product and batch were checked at classification (older classifications: ticked by QA).
+const sentenceCase = (s: string) => s.replace(/^\w/, (c) => c.toUpperCase());
+const reportData = (d: Deviation) => d.sections.find((x) => x.kind === 'report' && x.latest)?.data;
 const BATCH_CHECK: Record<string, string> = {
   qa: 'Checked by QA against the batch record (typed by hand)',
-  picked: 'Picked from the batch record (checked automatically)',
   none: 'None concerned',
 };
 
@@ -424,7 +426,7 @@ function Classified({ d, c }: { d: Deviation; c: SectionVersion }) {
       ['Type', types.find((t) => t.id === data.typeId)?.name ?? '—'],
       ['Impact assessment', str(data.impact)],
       ['Investigator', str(d.investigator)],
-      ['Product and batch', BATCH_CHECK[str(data.batchCheck)] ?? 'Checked by QA'],
+      ['Product and batch', data.batchCheck === 'picked' ? sentenceCase(pickedWords(reportFroms(reportData(d)))) : BATCH_CHECK[str(data.batchCheck)] ?? 'Checked by QA'],
       ['Classified by', `${c.savedBy} · ${plantTime(c.savedAt)}`],
     ]} />
   );
@@ -441,8 +443,8 @@ const batchCheckOf = (d: Deviation) => {
   return !own.length ? 'none' : own.some((b) => b.typed !== false) ? 'qa' : 'picked';
 };
 
-function ClassifyForm({ id, batchCheck, initial, correct, onDone, onCancel }: {
-  id: number; batchCheck: 'qa' | 'picked' | 'none'; initial?: Record<string, unknown>; correct?: (data: object, reason: string) => Promise<void>; onDone: () => Promise<void>; onCancel: () => void;
+function ClassifyForm({ id, batchCheck, froms, initial, correct, onDone, onCancel }: {
+  id: number; batchCheck: 'qa' | 'picked' | 'none'; froms: unknown[]; initial?: Record<string, unknown>; correct?: (data: object, reason: string) => Promise<void>; onDone: () => Promise<void>; onCancel: () => void;
 }) {
   const [types, setTypes] = useState<NamedItem[]>([]);
   const [loaded, setLoaded] = useState(false);
@@ -502,7 +504,7 @@ function ClassifyForm({ id, batchCheck, initial, correct, onDone, onCancel }: {
       <label>Impact assessment (product, batches, other batches possibly affected)<textarea rows={3} value={f.impact} onChange={(e) => setF({ ...f, impact: e.target.value })} /></label>
       {batchCheck === 'qa'
         ? <label className="check"><input type="checkbox" checked={f.productBatchChecked} onChange={(e) => setF({ ...f, productBatchChecked: e.target.checked })} /> I checked the product and batch numbers against the batch record</label>
-        : batchCheck === 'picked' && <p className="muted small">Product and batch: picked from the batch record, checked automatically.</p>}
+        : batchCheck === 'picked' && <p className="muted small">Product and batch: {pickedWords(froms)}.</p>}
       {correct && <ReasonField value={reason} onChange={setReason} />}
       {problems.length > 0 && <div className="error">{problems.map((p) => <p key={p}>{p}</p>)}</div>}
       <div className="actions">
@@ -690,6 +692,7 @@ function InvestigationForm({ d, initial, correct, onDone, onCancel }: {
 
 function Attachments({ d, me, open, onChange }: { d: Deviation; me: Me; open: boolean; onChange: () => Promise<void> }) {
   const [error, setError] = useState('');
+  const [ask, reasonDialog] = useReason();
   const upload = async (file: File | undefined) => {
     if (!file) return;
     setError('');
@@ -705,7 +708,7 @@ function Attachments({ d, me, open, onChange }: { d: Deviation; me: Me; open: bo
     }
   };
   const withdraw = async (attachmentId: number) => {
-    const reason = window.prompt('Reason for withdrawing this file (it stays in the record):')?.trim();
+    const reason = await ask('Reason for withdrawing this file (it stays in the record)');
     if (!reason) return;
     try {
       await api('POST', `/api/attachments/${attachmentId}/withdraw`, { reason });
@@ -717,6 +720,7 @@ function Attachments({ d, me, open, onChange }: { d: Deviation; me: Me; open: bo
   const canAct = open && (holds(me, 'deviations.investigation.write') || holds(me, 'deviations.qa.oversee'));
   return (
     <section className="card">
+      {reasonDialog}
       <h2>Attachments</h2>
       {d.attachments.length === 0 && <p className="muted">No files.</p>}
       <ul className="plain">

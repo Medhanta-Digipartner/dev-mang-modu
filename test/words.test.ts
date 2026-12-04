@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { actionWords, oosRoomArea, oosWhat, plantDateTime, plantDay, valueWords } from '../server/words.js';
+import { actionWords, oosRoomArea, oosWhat, pickedWords, plantDateTime, plantDay, reportFroms, valueWords } from '../server/words.js';
 
 // Display round 20 Nov 2026: one date style, plain words in history lines.
 describe('words on screens and PDFs', () => {
@@ -50,5 +50,11 @@ describe('titles stored at the limit', () => {
     const { titleText } = await import('../server/words.js');
     expect(titleText('Short title')).toBe('Short title');
     expect(titleText('x'.repeat(200))).toBe(`${'x'.repeat(200)}…`);
+  });
+  it('R7-14: the picked batch check names where the batches came from', () => {
+    expect(pickedWords(reportFroms({ products: [{ product: 'FG-1', batch: 'TB1', from: 'truebatch' }] }))).toBe('picked from the batch record (checked automatically)');
+    expect(pickedWords(reportFroms({ products: [{ product: 'EXC-1', batch: 'E26-1', from: 'lims' }] }))).toBe('picked from the QLIMS/MMS lot (checked automatically)');
+    expect(pickedWords(['lims', 'truebatch_packing', 'ops'])).toBe('picked from the QLIMS/MMS lot and the batch record and Operations (checked automatically)');
+    expect(pickedWords(reportFroms(undefined))).toBe('picked from the batch record (checked automatically)');
   });
 });

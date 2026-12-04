@@ -127,7 +127,7 @@ test('D-58: a picked batch needs no "checked product and batch" tick at classifi
 
   await logIn(page, 'qa1');
   await page.getByRole('button', { name: number }).click();
-  await expect(page.getByText('Product and batch: picked from the batch record, checked automatically.')).toBeVisible();
+  await expect(page.getByText('Product and batch: picked from the batch record (checked automatically).')).toBeVisible();
   await expect(page.getByLabel('I checked the product and batch numbers against the batch record')).toHaveCount(0);
   await page.getByLabel('Minor').check();
   await page.getByLabel('Type').selectOption({ label: 'Process' });

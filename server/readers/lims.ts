@@ -31,8 +31,8 @@ export type OosRef = {
   batch?: string; point?: string; room?: string;
 };
 /** One line of the pick list: the OOS, whether phase II can be filed, and the deviation that already has it. */
-// A-1: `instrument` and `instrumentRoom`: the QLIMS instrument last used in the OOS analysis and its room (instrument_use_v1),
-// so the form prefills the room; absent when that view is not linked or names none.
+// A-1, R7-13: `instrument` and `instrumentRoom`: the QLIMS instrument where the OOS's test ran and its room
+// (instrument_use_v1, testInstrument), so the form prefills the room; absent when that view is not linked or names none.
 export type OosPick = OosRef & { status: string; phaseII: boolean; filed: string | null; instrument?: string; instrumentRoom?: string };
 
 const s = (v: string | null | undefined) => (v ?? '').trim();
@@ -83,31 +83,56 @@ export async function listOos(sql: Sql, src: Source): Promise<OosPick[]> {
   const here = await filedHere(sql, rows.map((r) => r.oos_id));
   const used = await instrumentRooms(src, rows.map((r) => s(r.analysis_number)).filter(Boolean));
   return rows.map((r) => {
-    const u = used.get(s(r.analysis_number));
+    const u = testInstrument(used.get(s(r.analysis_number)) ?? [], s(r.test_name));
     return { ...ref(r), status: r.status, phaseII: !!r.phase_ii_needed, filed: here.get(r.oos_id) ?? (s(r.deviation_number) || null),
       ...(u ? { instrument: u.code, instrumentRoom: u.room } : {}) };
   });
 }
 
+export type InstrumentUse = { code: string; type: string; room: string; stepName: string };
+
 /**
- * A-1 (other products round 3): analysis number -> the instrument last used in it and its room, from QLIMS
+ * A-1 (other products round 3): analysis number -> the instrument uses in it with their rooms, newest first, from QLIMS
  * instrument_use_v1 (its batch_number is the analysis number). Optional: an empty map when the view is not linked or
- * cannot be read (the room is then chosen by hand).
+ * cannot be read (the room is then chosen by hand). `equipment_type` and `step_name` are read through to_jsonb, so a view
+ * without them still reads.
  */
-export async function instrumentRooms(src: Source, analyses: string[]): Promise<Map<string, { code: string; room: string }>> {
+export async function instrumentRooms(src: Source, analyses: string[]): Promise<Map<string, InstrumentUse[]>> {
   if (!analyses.length) return new Map();
   try {
     const rows = await src.sql.begin('read only', async (tx) => {
       await tx`set local statement_timeout = '10s'`;
-      return tx<{ batch_number: string; equipment_code: string; room_code: string }[]>`
-        select distinct on (batch_number) batch_number, equipment_code, room_code from ${tx(`${src.schema}.instrument_use_v1`)}
+      return tx<{ batch_number: string; equipment_code: string; room_code: string; equipment_type: string | null; step_name: string | null; started_at: string }[]>`
+        select batch_number, equipment_code, room_code, to_jsonb(u) ->> 'equipment_type' as equipment_type,
+          to_jsonb(u) ->> 'step_name' as step_name, started_at
+        from ${tx(`${src.schema}.instrument_use_v1`)} as u
         where batch_number = any(${analyses}) and nullif(trim(room_code), '') is not null
         order by batch_number, started_at desc`;
     });
-    return new Map(rows.map((r) => [r.batch_number, { code: r.equipment_code, room: r.room_code }]));
+    const out = new Map<string, InstrumentUse[]>();
+    for (const r of rows) {
+      const list = out.get(r.batch_number) ?? [];
+      list.push({ code: r.equipment_code, type: s(r.equipment_type), room: r.room_code, stepName: s(r.step_name) });
+      out.set(r.batch_number, list);
+    }
+    return out;
   } catch {
     return new Map();
   }
+}
+
+/**
+ * R7-13: the instrument where the OOS's failing test ran, of the analysis's uses (newest first). Only the uses of that
+ * test count (the readable step name begins with, or names, the test, e.g. "Loss on drying › ..."); of them the newest
+ * instrument that is not a balance (the oven of a loss on drying, not the balance that weighed for it), else the newest
+ * balance. With no use of the test (or no test name), none: the room is then picked by hand.
+ */
+export function testInstrument(uses: InstrumentUse[], test: string): InstrumentUse | undefined {
+  const t = test.trim().toLowerCase();
+  if (!t) return undefined;
+  const ofTest = uses.filter((u) => u.stepName.toLowerCase().includes(t));
+  const balance = (u: InstrumentUse) => /balance/i.test(u.type) || /-BAL-/i.test(u.code);
+  return ofTest.find((u) => !balance(u)) ?? ofTest[0];
 }
 
 /**
