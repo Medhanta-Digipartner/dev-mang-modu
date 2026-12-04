@@ -19,6 +19,7 @@ import { ANSWER_LABEL, ReportForm, oosText, type Oos, type ReportValues } from '
 import { isOldFmea } from '../../../server/fmea.js';
 import { CapaTable, QmsCapaTable, RaiseForm, RaiseInQms, useQms } from './Capas.js';
 import { QMS_CLOSED, type CapaItem } from '../api.js';
+import { trendLink } from '../trendlink.js';
 
 interface Person { id: number; fullName: string; username: string }
 type Kind = 'report' | 'classification' | 'investigation';
@@ -27,6 +28,11 @@ type SignKind = 'approved' | 'rejected' | 'resign' | 'closed' | 'reopened' | 'ca
 const CANCELLABLE = ['classification', 'approval', 'investigation'];
 
 const latestOf = (d: Deviation, kind: SectionVersion['kind']) => d.sections.find((s) => s.kind === kind && s.latest);
+// R10-2: the Historian's "Open the trend in Historian" line as a link (https only); the rest is plain text.
+const describe = (text: string): ReactNode => {
+  const l = trendLink(text);
+  return l ? <>{l.before}<a href={l.url} target="_blank" rel="noopener noreferrer">{l.url}</a>{l.after}</> : text;
+};
 const str = (v: unknown) => (v === undefined || v === null || v === '' ? '—' : String(v));
 const problemsOf = (err: unknown, fallback: string) =>
   err instanceof ApiError && err.problems.length ? err.problems : [err instanceof ApiError && err.code === 'invalid_request' ? fallback : (err as Error).message];
@@ -165,7 +171,7 @@ export function DeviationPage({ me, id, onBack, onOpenCapa, onOpenDeviation }: {
           <Fields rows={[
             // D-60: the LIMS OOS whose phase II this is, as read from LIMS when it was filed.
             ...(report.oos ? [['QLIMS OOS', <>{oosText(report.oos as Oos)}<br /><span className="muted small">{(report.oos as Oos).phaseI} Sample {(report.oos as Oos).sample}, analysis {(report.oos as Oos).analysis}; OOS opened {plantTime((report.oos as Oos).openedAt)}.</span></>] as [string, ReactNode]] : []),
-            ['What happened', str(report.description)],
+            ['What happened', describe(str(report.description))],
             ...(d.planned ? [['Reason for the planned deviation', str(report.plannedReason)] as [string, ReactNode]] : []),
             ['Area', str(d.area)],
             ['Equipment', report.equipment ? `${str(report.equipment)}${report.equipmentName ? ` ${str(report.equipmentName)}` : ''}${report.equipmentNotListed ? ' (not in the equipment list)' : ''}` : '—'],
