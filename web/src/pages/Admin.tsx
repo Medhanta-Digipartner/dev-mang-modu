@@ -33,11 +33,42 @@ export function Admin() {
         </div>
         <div className="actions"><button className="primary" type="submit">Save settings</button></div>
       </form>
-      <List title="Areas" path="areas" />
+      <Areas />
       <List title="Deviation types" path="deviation-types" />
     </>
   );
 }
+
+// A-2 (other products round 3): with master data linked, the areas are master data's (with their rooms), kept there.
+// The local list (areas of older reports, and of a site without master data) stays readable below, without the areas
+// the app made for automatic reports and OOS.
+function Areas() {
+  const [md, setMd] = useState<{ areas: { name: string; rooms: string[] }[] | null; note: string | null } | null>(null);
+  useEffect(() => {
+    void api<typeof md>('GET', '/api/master-areas').then(setMd).catch(() => setMd({ areas: null, note: null }));
+  }, []);
+  if (!md) return null;
+  if (!md.areas) return <List title="Areas" path="areas" />;
+  return (
+    <>
+      <section className="card">
+        <h2>Areas (from master data)</h2>
+        <p className="muted small">Reports pick a room; its area comes from master data. Areas and rooms are changed in master data.</p>
+        {md.note && <p className="error">{md.note}</p>}
+        <ul className="plain">
+          {md.areas.map((a) => <li key={a.name}><b>{a.name}</b> <span className="muted small">{a.rooms.join(', ')}</span></li>)}
+        </ul>
+      </section>
+      <details className="card">
+        <summary>Areas of older reports (kept here)</summary>
+        <List title="Areas of older reports" path="areas" />
+      </details>
+    </>
+  );
+}
+
+// Areas the app makes for automatic reports (product names) are not listed for editing.
+const appMade = (path: string, i: NamedItem) => path === 'areas' && /\(automatic\)$/.test(i.name);
 
 function List({ title, path }: { title: string; path: string }) {
   const [items, setItems] = useState<NamedItem[]>([]);
@@ -88,7 +119,7 @@ function List({ title, path }: { title: string; path: string }) {
       </form>
       {error && <p className="error">{error}</p>}
       <ul className="plain">
-        {items.map((i) => (
+        {items.filter((i) => !appMade(path, i)).map((i) => (
           <li key={i.id}>
             {i.active ? i.name : <s>{i.name}</s>} <button className="link" onClick={() => toggle(i)}>{i.active ? 'Deactivate' : 'Reactivate'}</button>
             {path === 'deviation-types' && <>

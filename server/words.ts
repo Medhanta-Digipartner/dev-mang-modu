@@ -107,7 +107,7 @@ const KEY_WORDS: Record<string, string> = {
   step: 'Status', targetDate: 'Target date', dueDate: 'Due date', checkDue: 'Check due', labOos: 'OOS type',
   sha256: 'SHA-256', contentHash: 'Content hash', signatureId: 'Signature', attachmentId: 'Attachment', fetchId: 'Fetch',
   capas: 'CAPAs', capa: 'CAPA', noCapaReason: 'Reason for no CAPA', weakCapaJustification: 'Why a weak CAPA is enough', sixM: '6M', typeId: 'Type', investigatorId: 'Investigator', ownerId: 'Owner', fiveWhys: '5 whys', isIsNot: 'Is / is not', fishbone: 'Fishbone', fmea: 'FMEA', kt: 'Kepner-Tregoe', stepBefore: 'Status before', noBatch: 'No batch involved', notADeviation: 'Not a deviation', initialImpact: 'Initial impact', finalImpact: 'Final impact', eventAt: 'Event time', actionTakenAt: 'Action taken at', areaId: 'Area',
-  qmsCapas: 'CAPAs in ASSURE', batchCheck: 'Batch check', rootCauseCategory: 'Root-cause category', productBatchChecked: 'Product and batch checked by QA',
+  qmsCapas: 'CAPAs in ASSURE', batchCheck: 'Batch check', rootCauseCategory: 'Root-cause category', productBatchChecked: 'QA product/batch check',
   from: 'Picked from', equipmentNotListed: 'Equipment not in the list', equipmentName: 'Equipment name', room: 'Room', otherBatches: 'Other batches',
 };
 
@@ -146,7 +146,8 @@ const batchWords = (b: Record<string, unknown>) => {
 
 function scalar(key: string, v: unknown, full: boolean): string {
   if (v === null || v === undefined || v === '') return '—';
-  if (typeof v === 'boolean') return v ? 'yes' : 'no';
+  // A-5: "QA product/batch check: not done", not "...checked by QA: no".
+  if (typeof v === 'boolean') return key === 'productBatchChecked' ? (v ? 'done' : 'not done') : v ? 'yes' : 'no';
   if (typeof v === 'number') return /id$/i.test(key) ? String(v) : v.toLocaleString('en-IN');
   const s = String(v);
   if (key === 'step') return STEP_WORDS[s] ?? sentence(s);

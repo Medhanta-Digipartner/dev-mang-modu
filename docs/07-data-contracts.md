@@ -108,6 +108,10 @@ OOS). They are read through `to_jsonb` (a view without them still reads; they ar
 "point <point>, room <room>, taken during batch <batch>", the batch row is that batch, and the report is filed in the
 room's area (an area named with the room code, or "<room> <room name>" made the first time, audited `area.created`
 automatic) instead of the QC laboratory. Without them an EM OOS (item kind ROOM, ...) calls its `lot_number` the point.
+Optional (other products part 3, A-1): `report.instrument_use_v1` (`batch_number` = the analysis number, `equipment_code`,
+`room_code`, `started_at`). The OOS pick names the instrument last used in the OOS's analysis and its room, and the form
+prefills the master-data room with it; a new OOS report with a room picked is filed in that room's area (as any report)
+and keeps `room`. Without the view (not linked) nothing is prefilled and the OOS is filed as above.
 
 ## Medhanta QMS (qms), platform link `QMS_DATABASE_URL` (D-63)
 

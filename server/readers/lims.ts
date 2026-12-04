@@ -31,7 +31,9 @@ export type OosRef = {
   batch?: string; point?: string; room?: string;
 };
 /** One line of the pick list: the OOS, whether phase II can be filed, and the deviation that already has it. */
-export type OosPick = OosRef & { status: string; phaseII: boolean; filed: string | null };
+// A-1: `instrument` and `instrumentRoom`: the QLIMS instrument last used in the OOS analysis and its room (instrument_use_v1),
+// so the form prefills the room; absent when that view is not linked or names none.
+export type OosPick = OosRef & { status: string; phaseII: boolean; filed: string | null; instrument?: string; instrumentRoom?: string };
 
 const s = (v: string | null | undefined) => (v ?? '').trim();
 export const PHASE_I_DONE = 'Phase I found no laboratory error (reviewed in QLIMS): phase II needed.';
@@ -79,7 +81,33 @@ export async function listOos(sql: Sql, src: Source): Promise<OosPick[]> {
   const rows = await read(src, (tx, v) => tx<OosRow[]>`
     select ${tx.unsafe(COLUMNS)} from ${tx(v)} as o where status = 'OPEN' order by opened_at desc limit ${PICK_LIMIT}`);
   const here = await filedHere(sql, rows.map((r) => r.oos_id));
-  return rows.map((r) => ({ ...ref(r), status: r.status, phaseII: !!r.phase_ii_needed, filed: here.get(r.oos_id) ?? (s(r.deviation_number) || null) }));
+  const used = await instrumentRooms(src, rows.map((r) => s(r.analysis_number)).filter(Boolean));
+  return rows.map((r) => {
+    const u = used.get(s(r.analysis_number));
+    return { ...ref(r), status: r.status, phaseII: !!r.phase_ii_needed, filed: here.get(r.oos_id) ?? (s(r.deviation_number) || null),
+      ...(u ? { instrument: u.code, instrumentRoom: u.room } : {}) };
+  });
+}
+
+/**
+ * A-1 (other products round 3): analysis number -> the instrument last used in it and its room, from QLIMS
+ * instrument_use_v1 (its batch_number is the analysis number). Optional: an empty map when the view is not linked or
+ * cannot be read (the room is then chosen by hand).
+ */
+export async function instrumentRooms(src: Source, analyses: string[]): Promise<Map<string, { code: string; room: string }>> {
+  if (!analyses.length) return new Map();
+  try {
+    const rows = await src.sql.begin('read only', async (tx) => {
+      await tx`set local statement_timeout = '10s'`;
+      return tx<{ batch_number: string; equipment_code: string; room_code: string }[]>`
+        select distinct on (batch_number) batch_number, equipment_code, room_code from ${tx(`${src.schema}.instrument_use_v1`)}
+        where batch_number = any(${analyses}) and nullif(trim(room_code), '') is not null
+        order by batch_number, started_at desc`;
+    });
+    return new Map(rows.map((r) => [r.batch_number, { code: r.equipment_code, room: r.room_code }]));
+  } catch {
+    return new Map();
+  }
 }
 
 /**

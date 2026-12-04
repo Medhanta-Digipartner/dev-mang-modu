@@ -92,13 +92,13 @@ type Row = Record<string, unknown>;
 // A stored key as a label: "eventAt" -> "event at".
 const words = (k: string) => k.replaceAll(/([a-z0-9])([A-Z])/g, '$1 $2').replaceAll('_', ' ').toLowerCase();
 // A stored key as a printed label: "eventAt" -> "When it happened", "stepBefore" -> "Status before".
-const LABELS: Record<string, string> = { eventAt: 'When it happened', noBatch: 'No batch involved', stepBefore: 'Status before', actionTakenAt: 'Action taken at', notADeviation: 'Not a deviation', noCapaReason: 'Reason for no CAPA', weakCapaJustification: 'Why a weak CAPA is enough', sixM: '6M' };
+const LABELS: Record<string, string> = { eventAt: 'When it happened', noBatch: 'No batch involved', stepBefore: 'Status before', actionTakenAt: 'Action taken at', notADeviation: 'Not a deviation', noCapaReason: 'Reason for no CAPA', weakCapaJustification: 'Why a weak CAPA is enough', sixM: '6M', productBatchChecked: 'QA product/batch check' };
 const label = (k: string) => LABELS[k] ?? words(k).replace(/ id$/, '').replace(/^\w/, (c) => c.toUpperCase());
 const val = (v: unknown) => (v === null || v === undefined ? '' : typeof v === 'object' ? JSON.stringify(v) : String(v));
 type Names = { area: Map<number, string>; type: Map<number, string>; user: Map<number, string> };
 // Ids in stored data are printed with their names, so every version is readable on its own (DV-21).
 const NAMED: Record<string, [keyof Names, string]> = { areaId: ['area', 'area'], typeId: ['type', 'type'], investigatorId: ['user', 'investigator'], ownerId: ['user', 'owner'] };
-const dataRows = (data: Row, names: Names): [string, unknown][] =>
+const dataRows = (data: Row, names: Names, products: Map<string, string> = new Map()): [string, unknown][] =>
   Object.entries(data).flatMap(([k, v]): [string, unknown][] => {
     // The fishbone prints one row per category that has text (D-26).
     if (k === 'fishbone' && v && typeof v === 'object') {
@@ -179,6 +179,15 @@ const dataRows = (data: Row, names: Names): [string, unknown][] =>
     if (k === 'equipment' && v) return [['Equipment', data.equipmentName ? `${val(v)} ${val(data.equipmentName)}` : val(v)]];
     if (k === 'room') return [];
     if (k === 'classification' && typeof v === 'string') return [['Classification', CLASS_WORDS[v] ?? v]];
+    // A-5: batch lines with the product's name beside its code: "E26-0122 of EXC-MCC101 Microcrystalline cellulose".
+    if (['products', 'otherBatches'].includes(k) && Array.isArray(v) && products.size) {
+      const named = v.map((x) => {
+        const b = x as Row;
+        const name = typeof b?.product === 'string' ? products.get(b.product.trim().toUpperCase()) : undefined;
+        return name && name !== b.product ? { ...b, product: `${b.product} ${name}` } : x;
+      });
+      return [[label(k), valueWords(named, k)]];
+    }
     const n = NAMED[k];
     return [n ? [label(k), names[n[0]].get(Number(v)) ?? '—'] : [label(k), valueWords(v, k)]];
   });
@@ -288,6 +297,7 @@ export function reportRoutes(app: FastifyInstance, sql: Sql, qms?: QmsSource) {
     const [s] = await sql<{ site_name: string }[]>`select site_name from settings`;
     const latestIds = new Set(d.sections.filter((x) => x.latest).map((x) => x.id));
     const names = await loadNames(sql);
+    const products = new Map(Object.entries((d.productNames ?? {}) as Record<string, string>));
     const content: Content[] = [
       t(`${d.number} · ${titleText((d.sections.find((x) => x.kind === 'report' && x.latest)?.data as Row)?.title)}`, { bold: true, fontSize: 14 }),
       fields([
@@ -306,7 +316,7 @@ export function reportRoutes(app: FastifyInstance, sql: Sql, qms?: QmsSource) {
         // A draft is never current or superseded: it is a saved working copy (D-35).
         const state = kind === 'investigation_draft' ? ' (draft, not signed)' : latestIds.has(v.id) ? ' (current)' : ' (superseded by a correction)';
         content.push(t(`${kind === 'investigation_draft' ? 'Draft' : 'Version'} ${v.version}${state} · ${val(v.savedBy)} · ${plant(v.savedAt as string)}${v.reason ? ` · reason: ${v.reason}` : ''}`, { bold: true, fontSize: 8, margin: [0, 4, 0, 2] }));
-        content.push(fields(dataRows(v.data as Row, names)));
+        content.push(fields(dataRows(v.data as Row, names, products)));
         for (const g of d.signatures.filter((x) => x.sectionId === v.id)) {
           content.push(t(`Signed: ${MEANING[String(g.meaning)] ?? g.meaning} · ${val(g.printedName)} · ${plant(g.signedAt as string)}${latestIds.has(v.id) ? '' : ' (superseded)'}`, { fontSize: 8, margin: [0, 2, 0, 0] }));
         }

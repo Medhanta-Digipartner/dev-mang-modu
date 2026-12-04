@@ -16,7 +16,7 @@ export interface Oos {
   analysis: string; test: string; result: string; limit: string; phaseI: string; openedAt: string;
   batch?: string; point?: string; room?: string;
 }
-interface OosPick extends Oos { status: string; phaseII: boolean; filed: string | null }
+interface OosPick extends Oos { status: string; phaseII: boolean; filed: string | null; instrument?: string; instrumentRoom?: string }
 // D-61: an OOS report is filed in the QC laboratory area, set by the server (made the first time); not chosen here.
 export const LIMS_AREA = 'QC laboratory (QLIMS)';
 export const oosText = (o: Oos) =>
@@ -53,6 +53,8 @@ export function ReportForm({ onDone, onCancel, initial, correct }: {
     : { planned: false, title: '', description: '', areaId: 0, equipment: '', eventAt: localInputValue(), immediateAction: '', actionTakenAt: '', plannedReason: '', noBatch: false });
   const [room, setRoom] = useState(initial?.room ?? '');
   const [notListed, setNotListed] = useState(!!initial?.equipmentNotListed);
+  // A-4: the equipment list is long (hundreds): typing filters it.
+  const [eqFilter, setEqFilter] = useState('');
   const [opts, setOpts] = useState<Options>({ rooms: null, equipment: null, notes: [] });
   const [impact, setImpact] = useState<InitialImpact>(initial?.initialImpact ?? noImpact);
   const [products, setProducts] = useState<ProductRow[]>(initial?.products.length ? initial.products : [{ product: '', batch: '' }]);
@@ -80,7 +82,11 @@ export function ReportForm({ onDone, onCancel, initial, correct }: {
       return;
     }
     setOos(o);
-    setF({ ...f, planned: false, noBatch: false, eventAt: localInputValue(new Date(o.openedAt)),
+    // A-1: the room of the instrument used in the OOS analysis (or of an EM sample), when master data lists it.
+    const oosRoom = o.instrumentRoom || o.room || '';
+    if (opts.rooms?.some((x) => x.code === oosRoom)) setRoom(oosRoom);
+    const instr = o.instrument && !f.equipment && opts.equipment?.find((x) => x.code.toUpperCase() === o.instrument!.toUpperCase());
+    setF({ ...f, ...(instr ? { equipment: instr.code } : {}), planned: false, noBatch: false, eventAt: localInputValue(new Date(o.openedAt)),
       title: `${o.number} phase II: ${oosWhat(o)}`.slice(0, 200),
       description: `Phase II investigation of QLIMS OOS ${o.number}. ${oosWhat(o)}, sample ${o.sample}, analysis ${o.analysis}: `
         + `result ${o.result}, limit ${o.limit}. ${o.phaseI}` });
@@ -102,7 +108,8 @@ export function ReportForm({ onDone, onCancel, initial, correct }: {
     try {
       const rows = f.noBatch ? [] : products.filter((p) => p.product.trim() || p.batch.trim());
       const { products: _ignored, ...rest } = f as typeof f & { products?: unknown };
-      const byRoom = !!opts.rooms && !!room && !oos;
+      // A-1: a new OOS report is filed in its picked room's area too (a correction keeps the area it was filed in).
+      const byRoom = !!opts.rooms && !!room && !(oos && correct);
       const data = {
         ...rest, areaId: (oos && !correct) || byRoom ? undefined : Number(f.areaId), ...(byRoom ? { room } : {}),
         equipmentNotListed: !!f.equipment.trim() && (notListed || opts.equipment === null), eventAt: new Date(f.eventAt).toISOString(), products: rows,
@@ -150,17 +157,18 @@ export function ReportForm({ onDone, onCancel, initial, correct }: {
       <label>What happened *<textarea rows={4} value={f.description} onChange={set('description')} /></label>
       {f.planned && <label>Reason for the planned deviation *<textarea rows={3} value={f.plannedReason} onChange={set('plannedReason')} /></label>}
       <div className="grid2">
-        {oos ? (
+        {oos && (correct || !opts.rooms) ? (
           <label>Area *
             <input readOnly value={correct ? (areas.find((a) => a.id === Number(f.areaId))?.name ?? LIMS_AREA) : (oosRoomArea(oos) ?? LIMS_AREA)}
               title={isEmOos(oos) ? 'An environmental-monitoring OOS is filed in its room: the area is set, not chosen.' : 'An OOS is a QC laboratory deviation: the area is set, not chosen.'} />
           </label>
         ) : opts.rooms ? (
-          <label>Room *
+          <label>{oos ? 'Room' : 'Room *'}
             <select className="fit" value={room} onChange={(e) => setRoom(e.target.value)}>
-              <option value="">{correct && f.areaId ? `Keep: ${areas.find((a) => a.id === Number(f.areaId))?.name ?? 'the area saved'}` : 'Choose…'}</option>
+              <option value="">{correct && f.areaId ? `Keep: ${areas.find((a) => a.id === Number(f.areaId))?.name ?? 'the area saved'}` : oos ? `Not known: area ${oosRoomArea(oos) ?? LIMS_AREA}` : 'Choose…'}</option>
               {opts.rooms.map((x) => <option key={x.code} value={x.code}>{x.code} {x.name}{x.area ? ` · ${x.area}` : ''}</option>)}
             </select>
+            {oos && room && room === (oos as OosPick).instrumentRoom && <span className="muted small">Room of {(oos as OosPick).instrument} (QLIMS instrument)</span>}
           </label>
         ) : (
           <label>Area *
@@ -172,12 +180,15 @@ export function ReportForm({ onDone, onCancel, initial, correct }: {
         )}
         {opts.equipment ? (
           <label>Equipment (optional)
+            {!notListed && <input type="search" aria-label="Search equipment" placeholder={`Type to search ${opts.equipment.length} items (code, name or room)`}
+              value={eqFilter} onChange={(e) => setEqFilter(e.target.value)} />}
             <select className="fit" value={notListed ? '__typed' : f.equipment} onChange={(e) => {
               if (e.target.value === '__typed') { setNotListed(true); setF({ ...f, equipment: '' }); } else { setNotListed(false); setF({ ...f, equipment: e.target.value }); }
             }}>
               <option value="">None</option>
               {!notListed && f.equipment && !opts.equipment.some((x) => x.code.toUpperCase() === f.equipment.toUpperCase()) && <option value={f.equipment}>{f.equipment} (saved before)</option>}
-              {[...opts.equipment].sort((a, b) => Number(b.room === room) - Number(a.room === room) || a.code.localeCompare(b.code)).map((x) => (
+              {[...opts.equipment].filter((x) => x.code === f.equipment || !eqFilter.trim()
+                || `${x.code} ${x.name} ${x.room ?? ''}`.toLowerCase().includes(eqFilter.trim().toLowerCase())).sort((a, b) => Number(b.room === room) - Number(a.room === room) || a.code.localeCompare(b.code)).map((x) => (
                 <option key={x.code} value={x.code}>{x.code} {x.name}{x.room ? ` · ${x.room}` : ''}</option>
               ))}
               <option value="__typed">Not in the list (type it)</option>

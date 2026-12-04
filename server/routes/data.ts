@@ -47,6 +47,23 @@ export function dataRoutes(app: FastifyInstance, sql: Sql, sources: Sources) {
     return { rooms, equipment, notes };
   });
 
+  // A-2 (other products round 3): with master data linked, the plant's areas are master data's (the areas its rooms
+  // are in), each with its rooms; Admin shows them instead of the local list. null = not linked (the local list is used).
+  app.get('/api/master-areas', { preHandler: requirePermission() }, async (req) => {
+    if (!sources.masterData) return { areas: null, note: null };
+    try {
+      const by = new Map<string, string[]>();
+      for (const r of await listRooms(sources.masterData)) {
+        const a = r.area ?? 'No area set';
+        by.set(a, [...(by.get(a) ?? []), `${r.code} ${r.name}`.trim()]);
+      }
+      return { areas: [...by].map(([name, rooms]) => ({ name, rooms })).sort((a, b) => a.name.localeCompare(b.name)), note: null };
+    } catch (e) {
+      req.log.warn(`master data areas failed: ${e instanceof Error ? e.message : String(e)}`);
+      return { areas: [], note: ['42501', '28000'].includes((e as { code?: string }).code ?? '') ? MASTER_DATA_OFF : 'The areas of master data could not be read now. Try again in a few minutes.' };
+    }
+  });
+
   // D-60: the open OOS of LIMS for the report form's OOS pick (newest first): each says whether phase II can be filed and
   // which deviation already has it. Not linked: an empty list, saying so; off or down: an empty list with the reason.
   app.get('/api/oos', { preHandler: requirePermission('deviations.deviation.report', 'deviations.qa.oversee') }, async (req) => {

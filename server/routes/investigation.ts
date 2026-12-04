@@ -186,7 +186,7 @@ export function investigationRoutes(app: FastifyInstance, sql: Sql, sources: Sou
     let pickedRoom: Room | null = null;
     if (kind === 'report') {
       // D-57: a newly picked batch is checked in its TrueBatch product; one picked before and kept is not read again.
-      const [prev] = await sql<{ data: { areaId?: number; products?: { product: string; batch: string; from?: BatchProduct | 'lims' }[]; oos?: OosRef } }[]>`
+      const [prev] = await sql<{ data: { areaId?: number; room?: string; products?: { product: string; batch: string; from?: BatchProduct | 'lims' }[]; oos?: OosRef } }[]>`
         select data from latest_sections where deviation_id = ${id} and kind = 'report'`;
       // D-60: the OOS of the report and its lot stay as read from LIMS when the deviation was filed; none is added later.
       const r = data.data as ReportData;
@@ -194,7 +194,7 @@ export function investigationRoutes(app: FastifyInstance, sql: Sql, sources: Sou
       if (prev?.data.oos) {
         const lots = (prev.data.products ?? []).filter((p) => p.from === 'lims');
         // D-61: and so does its area (the QC laboratory area set on filing).
-        Object.assign(r, { oos: prev.data.oos, areaId: prev.data.areaId, noBatch: false, products: [...lots, ...r.products.filter((p) => p.from !== 'lims')].slice(0, 20) });
+        Object.assign(r, { oos: prev.data.oos, areaId: prev.data.areaId, room: undefined, noBatch: false, products: [...lots, ...r.products.filter((p) => p.from !== 'lims')].slice(0, 20) });
       }
       const picks = await confirmPicks(sources, r.products, prev?.data.products ?? []);
       if (picks.length) return reply.code(400).send({ error: 'invalid_request', problems: picks });
@@ -205,6 +205,8 @@ export function investigationRoutes(app: FastifyInstance, sql: Sql, sources: Sou
       if ('problems' in place) return reply.code(400).send({ error: 'invalid_request', problems: place.problems });
       Object.assign(r, place.data, sameEquipment ? { equipment: r.equipment, ...(prevData?.equipmentName ? { equipmentName: prevData.equipmentName } : {}) } : {});
       if (!sameEquipment && !place.data.equipmentName) delete r.equipmentName;
+      // A-1: an OOS report keeps the room it was filed in (as its area), unchecked again.
+      if (prev?.data.oos) { if (prev.data.room) r.room = prev.data.room; else delete r.room; }
       pickedRoom = prev?.data.oos ? null : place.room;
     }
     const out = await sql.begin(async (tx) => {

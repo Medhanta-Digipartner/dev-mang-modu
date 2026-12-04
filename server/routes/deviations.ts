@@ -90,7 +90,9 @@ export function deviationRoutes(app: FastifyInstance, sql: Sql, sources: Sources
     let result;
     try {
       result = await sql.begin(async (tx) => {
-        if (!report.oos && room) {
+        // A-1 (other products round 3): an OOS whose room was picked (prefilled from its QLIMS instrument) is filed in that
+        // room's area, like any report; without a room, as before (D-61).
+        if (room) {
           const areaId = await roomArea(tx, req.user!.id, room);
           return areaId ? fileDeviation(tx, { ...report, areaId }, req.user!.id, sourceRef) : 'room_off' as const;
         }
@@ -198,6 +200,11 @@ export function deviationRoutes(app: FastifyInstance, sql: Sql, sources: Sources
       where b.deviation_id = ${id} order by b.id`;
     // DV-5: the product's name from master data beside its code (productLabel), for the screen and the PDF.
     const names = await productNames(sources.masterData, batchRows.map((b) => b.product), (m) => req.log.warn(m));
+    // A-5: a material of a QLIMS OOS is not a master-data product: its name as QLIMS gave it with the OOS.
+    for (const x of sections as unknown as { kind: string; data: { oos?: { itemCode?: string; itemName?: string } } }[]) {
+      const o = x.kind === 'report' ? x.data?.oos : undefined;
+      if (o?.itemCode && o.itemName && !names.has(o.itemCode.trim().toUpperCase())) names.set(o.itemCode.trim().toUpperCase(), o.itemName);
+    }
     const batches = batchRows.map((b) => ({ ...b, productName: names.get(b.product.trim().toUpperCase()) ?? null, productLabel: productLabel(b.product, names) }));
     const history = await sql`
       select a.id::int, a.at, u.full_name as actor, a.action, a.old_value as "oldValue", a.new_value as "newValue", a.reason
@@ -224,6 +231,8 @@ export function deviationRoutes(app: FastifyInstance, sql: Sql, sources: Sources
       sections,
       signatures,
       batches,
+      // A-5: product code -> name, for the batch lines of every report version on the PDF.
+      productNames: Object.fromEntries(names),
       history,
       attachments,
       approvalHash: approval ? contentHash('section', approval.sectionId, approval.content) : null,
