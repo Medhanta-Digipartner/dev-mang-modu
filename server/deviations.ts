@@ -28,7 +28,8 @@ const productBatch = z.object({
 // was typed by hand. Kept in the report's data and on its batch rows (batches.batch_typed).
 // D-60: 'lims': the lot of an OOS picked from LIMS, pulled with the OOS (never typed; only with the report's OOS).
 // D-66: 'ops': the batch of a CPV signal sent from Operations, pulled with the signal (only by the automatic filing).
-export const BATCH_FROM = [...BATCH_PRODUCTS, 'lims', 'ops'] as const;
+// D-70: 'historian': the batch of a Historian deviation note, pulled with the note (only by the automatic filing).
+export const BATCH_FROM = [...BATCH_PRODUCTS, 'lims', 'ops', 'historian'] as const;
 const reportProduct = productBatch.extend({ from: z.enum(BATCH_FROM).optional() });
 export const ownRows = (products: { product: string; batch: string; from?: string }[]) =>
   products.map((p) => ({ product: p.product, batch: p.batch, role: 'own' as const, typed: !p.from }));

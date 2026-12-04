@@ -218,6 +218,7 @@ export function ReportForm({ onDone, onCancel, initial, correct }: {
             {p.batch.trim() && !p.from && <span className="chip chip-warn">Typed by hand</span>}
             {p.from === 'lims' && <span className="chip">From QLIMS OOS</span>}
             {p.from === 'ops' && <span className="chip">From RISE CPV</span>}
+            {p.from === 'historian' && <span className="chip">From Historian</span>}
             {products.length > 1 && p.from !== 'lims' && <button type="button" onClick={() => setProducts(products.filter((_, j) => j !== i))}>Remove</button>}
           </div>
         ))}

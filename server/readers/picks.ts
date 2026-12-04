@@ -27,6 +27,8 @@ export async function confirmPicks(sources: Sources, rows: { batch: string; from
   const problems: string[] = [];
   // D-66: a batch from Operations comes only with its CPV signal (automatic filing); one already on the report is kept.
   for (const r of todo.filter((x) => x.from === 'ops')) problems.push(`Batch ${r.batch}: a batch from Operations comes only with its CPV signal. Type it by hand instead.`);
+  // D-70: likewise a batch from the Historian comes only with its deviation note.
+  for (const r of todo.filter((x) => x.from === 'historian')) problems.push(`Batch ${r.batch}: a batch from the Historian comes only with its deviation note. Type it by hand instead.`);
   for (const p of BATCH_PRODUCTS) {
     const mine = todo.filter((r) => r.from === p);
     if (!mine.length) continue;

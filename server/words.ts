@@ -122,13 +122,13 @@ export const BATCH_CHECK_WORDS: Record<string, string> = {
   none: 'no product or batch concerned',
 };
 /** Where a batch came from (D-57, D-60, D-66), in words. */
-export const fromWords = (from: string) => (PRODUCT_NAME as Record<string, string>)[from] ?? ({ lims: 'QLIMS', ops: 'Operations' } as Record<string, string>)[from] ?? from;
+export const fromWords = (from: string) => (PRODUCT_NAME as Record<string, string>)[from] ?? ({ lims: 'QLIMS', ops: 'Operations', historian: 'Historian' } as Record<string, string>)[from] ?? from;
 /**
  * R7-14: the "picked" batch check in words, by where the report's batches came from (its products' `from`): a TrueBatch
  * product = "the batch record", an OOS lot = "the QLIMS/MMS lot", Operations = "Operations". Unknown: the batch record.
  */
 export const pickedWords = (froms: unknown[]) => {
-  const where = [...new Set(froms.map((f) => (f === 'lims' ? 'the QLIMS/MMS lot' : f === 'ops' ? 'Operations' : 'the batch record')))];
+  const where = [...new Set(froms.map((f) => (f === 'lims' ? 'the QLIMS/MMS lot' : f === 'ops' ? 'Operations' : f === 'historian' ? 'the Historian' : 'the batch record')))];
   return `picked from ${where.length ? where.join(' and ') : 'the batch record'} (checked automatically)`;
 };
 /** The `from` of each product row of a report's data. */

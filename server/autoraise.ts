@@ -5,6 +5,7 @@ import type { Source } from './readers/logbook.js';
 import { canRead } from './readers/truebatch.js';
 import type { Sources } from './readers/fetch.js';
 import { BATCH_PRODUCTS, PRODUCT_NAME, type BatchProduct } from './readers/products.js';
+import { findEquipment, findRoom, roomArea, type Equipment, type Room } from './readers/masterdata.js';
 
 // D-50 (owner 2026-11-12, Logbook D-37): every missed limit the Logbook publishes in report.overdue_v1 (overdue
 // cleaning, preventive maintenance, calibration, requalification) is filed here once, as a deviation from the automatic
@@ -39,6 +40,13 @@ import { BATCH_PRODUCTS, PRODUCT_NAME, type BatchProduct } from './readers/produ
 // (automatic)", source_ref 'ops:cpv:<signal_id>', with the product, the batch (pulled: from 'ops') and the parameter or
 // rule in the report text. Read through the Operations link (OPS_DATABASE_URL, this app's own read-only login); look-back
 // from when it was sent.
+// D-70 (lead, 4 Dec 2026; Historian phase 2-3 C2): the Medhanta Historian publishes report.deviation_note_v1 with
+// TrueBatch's columns plus the equipment, title, event time, kind (alarm or anomaly), a link to the trend and who sent
+// it. Each note a person sent to Deviations there (sent_at set, no reference) is filed once by historian.auto, source_ref
+// 'historian:note:<note_id>'. Equipment = the note's equipment code, matched to core's master data when linked (its name
+// with it); the area = the master-data area of that equipment's room ("RM-104 Compression", as a person's pick), else
+// "Historian (automatic)". No batch = "no product or batch concerned"; a batch is pulled (`from` 'historian') with the
+// note's product. Read through HISTORIAN_DATABASE_URL (this app's own read-only login); look-back from when it was sent.
 
 export const AUTO_REPORTER = 'logbook.auto';
 export const AUTO_AREA = 'LEAD (automatic)';
@@ -65,6 +73,10 @@ export const TBIP_PREFIX = noteFeed('truebatch_injectables_packing').prefix;
 /** D-66: CPV signals QA sent to Deviations in Operations. */
 export const CPV_FEED: Feed = { username: 'ops.auto', fullName: 'Operations CPV (automatic report)', area: 'Operations CPV (automatic)',
   prefix: 'ops:cpv:', what: 'CPV signals from Operations' };
+
+/** D-70: deviation notes a person sent to Deviations in the Historian. */
+export const HISTORIAN_FEED: Feed = { username: 'historian.auto', fullName: 'Historian (automatic report)', area: 'Historian (automatic)',
+  prefix: 'historian:note:', what: 'deviation notes from the Historian' };
 
 interface OverdueRow {
   event_id: string; equipment_code: string; kind: string; due_at: Date;
@@ -93,7 +105,7 @@ async function reporter(sql: Sql, f: Feed): Promise<number> {
 
 type Filed = { filed: string[]; problems: string[] };
 /** Files each record not filed before (by source_ref), through the same code as a person's report. */
-async function fileAll<R extends { id: string }>(sql: Sql, f: Feed, rows: R[], report: (r: R, areaId: number) => unknown): Promise<Filed> {
+async function fileAll<R extends { id: string }>(sql: Sql, f: Feed, rows: R[], report: (r: R, areaId: number, who: number) => unknown): Promise<Filed> {
   const filed: string[] = [];
   const problems: string[] = [];
   if (!rows.length) return { filed, problems };
@@ -105,7 +117,7 @@ async function fileAll<R extends { id: string }>(sql: Sql, f: Feed, rows: R[], r
   const [area] = await sql<{ id: number }[]>`select id::int from areas where name = ${f.area} and active`;
   if (!area) return { filed, problems: [`the area "${f.area}" is missing or inactive: ${f.what} are not filed`] };
   for (const r of todo) {
-    const body = reportData.safeParse(report(r, area.id));
+    const body = reportData.safeParse(await report(r, area.id, who));
     if (!body.success) { problems.push(`${f.what}: record ${r.id}: ${body.error.issues.map((i) => i.message).join(' ')}`); continue; }
     try {
       const out = await sql.begin((tx) => fileDeviation(tx, body.data, who, `${f.prefix}${r.id}`));
@@ -238,6 +250,71 @@ export async function fileCpvSignals(sql: Sql, src: Source): Promise<Filed> {
   });
 }
 
+interface HistorianNoteRow {
+  note_id: string; batch_number: string | null; product_code: string | null; step: string | null; note: string | null;
+  equipment_code: string | null; title: string | null; event_at: Date | null; noted_at: Date; events: number | null;
+  kind: string | null; trend_url: string | null; sent_by: string | null;
+}
+
+/**
+ * D-70: each Historian deviation note sent to Deviations (sent_at set, no reference), filed once. With master data
+ * linked, the equipment is matched there and the note is filed in the area of the equipment's room.
+ */
+export async function fileHistorianNotes(sql: Sql, src: Source, masterData?: Source): Promise<Filed> {
+  const rows = await src.sql.begin('read only', async (tx) => {
+    await tx`set local statement_timeout = '15s'`;
+    return tx<HistorianNoteRow[]>`
+      select note_id::text, batch_number, product_code, step, note, equipment_code, title, event_at, noted_at, events, kind, trend_url, sent_by
+      from ${tx(`${src.schema}.deviation_note_v1`)}
+      where reference is null and sent_at is not null and sent_at > now() - make_interval(days => ${LOOKBACK_DAYS}) order by note_id`;
+  });
+  // The equipment (and its room) in master data, once per code; a list not readable now leaves the note in the Historian area.
+  const places = new Map<string, { e: Equipment | null; room: Room | null }>();
+  const problems: string[] = [];
+  if (masterData) {
+    const done = new Set((await sql<{ source_ref: string }[]>`select source_ref from deviations where source_ref = any(${rows.map((r) => `${HISTORIAN_FEED.prefix}${r.note_id}`)})`).map((r) => r.source_ref));
+    const codes = [...new Set(rows.filter((r) => !done.has(`${HISTORIAN_FEED.prefix}${r.note_id}`)).map((r) => (r.equipment_code ?? '').trim().toUpperCase()).filter(Boolean))];
+    for (const code of codes) {
+      try {
+        const e = await findEquipment(masterData, code);
+        places.set(code, { e, room: e?.room ? await findRoom(masterData, e.room) : null });
+      } catch (err) {
+        problems.push(`deviation notes from the Historian: master data could not be read for ${code} (${(err as { code?: string }).code ?? (err as Error).message}); filed in "${HISTORIAN_FEED.area}"`);
+      }
+    }
+  }
+  const out = await fileAll(sql, HISTORIAN_FEED, rows.map((r) => ({ ...r, id: r.note_id })), async (r, areaId, who) => {
+    const code = (r.equipment_code ?? '').trim();
+    const place = places.get(code.toUpperCase());
+    const room = place?.room ?? null;
+    const roomAreaId = room ? await roomArea(sql, who, room) : null;
+    const text = (r.note ?? '').trim() || '(no text)';
+    const what = r.kind === 'anomaly' ? 'anomaly (approved model)' : 'alarm (action limit excursion)';
+    const batch = (r.batch_number ?? '').trim();
+    const step = (r.step ?? '').trim();
+    const events = r.events && r.events > 1 ? `, ${r.events} events` : '';
+    const trend = (r.trend_url ?? '').trim();
+    const equipment = place?.e
+      ? { equipment: place.e.code, equipmentName: place.e.name }
+      : { equipment: code.slice(0, 200), ...(code && masterData && place ? { equipmentNotListed: true } : {}) };
+    return {
+      planned: false,
+      title: ((r.title ?? '').trim() || `Historian ${what}${code ? ` on ${code}` : ''}`).slice(0, 200),
+      description: (`${text}\n\nHistorian deviation note ${r.note_id}: ${what}${code ? ` on ${code}` : ''}${batch ? `, batch ${batch}` : ', no batch running'}` +
+        `${step ? `, step ${step}` : ''}${events}. Sent to Deviations in the Historian by ${(r.sent_by ?? '').trim() || 'a person'}. Filed automatically from the Historian.` +
+        (trend ? `\n\nOpen the trend in Historian: ${trend}` : '')).slice(0, 5000),
+      areaId: roomAreaId ?? areaId, ...(roomAreaId && room ? { room: room.code } : {}), ...equipment,
+      eventAt: new Date(r.event_at ?? r.noted_at).toISOString(),
+      // The batch and product come from the note, so they are pulled, not typed.
+      products: batch ? [{ product: ((r.product_code ?? '').trim() || 'not named in the Historian').slice(0, 200), batch: batch.slice(0, 80), from: 'historian' }] : [],
+      noBatch: !batch,
+      immediateAction: `As recorded with the note in the Historian (the trend around the event is kept there).`, actionTakenAt: null,
+      initialImpact: { productQuality: 'unknown', patientSafety: 'unknown', otherBatches: 'unknown', notes: 'Filed automatically from the Historian; QA to assess the impact.' },
+    };
+  });
+  return { filed: out.filed, problems: [...problems, ...out.problems] };
+}
+
 /** Checks every minute inside the server process (as the integrity check does), each linked source on its own. */
 export function scheduleAutoRaise(sql: Sql, src: Sources, log: (msg: string) => void, everyMs = 60_000): () => void {
   let running = false;
@@ -247,6 +324,8 @@ export function scheduleAutoRaise(sql: Sql, src: Sources, log: (msg: string) => 
     ...BATCH_PRODUCTS.filter((p) => src[p]).map((p) => ({ f: noteFeed(p), run: () => fileProductNotes(sql, src[p]!, p) })),
     // D-66: the CPV signals QA sent in Operations.
     ...(src.ops ? [{ f: CPV_FEED, run: () => fileCpvSignals(sql, src.ops!) }] : []),
+    // D-70: the deviation notes people sent in the Historian.
+    ...(src.historian ? [{ f: HISTORIAN_FEED, run: () => fileHistorianNotes(sql, src.historian!, src.masterData) }] : []),
   ];
   const tick = async () => {
     if (running) return;

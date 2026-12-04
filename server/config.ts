@@ -35,6 +35,8 @@ const schema = z.object({
   LIMS_DATABASE_URL: optional,
   // D-66: Operations' CPV signals (report.cpv_signal_v1), written by the platform's apply only while the link is on. Absent = off.
   OPS_DATABASE_URL: optional,
+  // D-70: the Historian's deviation notes (report.deviation_note_v1), written by the platform's apply only while the link is on. Absent = off.
+  HISTORIAN_DATABASE_URL: optional,
   // D-63: the QMS's CAPA view (report.capa_v1), written by the platform's apply only while the link to the QMS is on.
   // Set = the QMS owns CAPA (Deviations raises none of its own); absent = Deviations' own CAPA register (sold alone).
   QMS_DATABASE_URL: optional,

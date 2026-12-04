@@ -1,4 +1,4 @@
-# Data read from the Logbook, the TrueBatch products, LIMS, the QMS and Operations (contracts for S15, S17, D-51, D-53, D-57, D-59, D-60, D-63, D-66)
+# Data read from the Logbook, the TrueBatch products, LIMS, the QMS, Operations and the Historian (contracts for S15, S17, D-51, D-53, D-57, D-59, D-60, D-63, D-66, D-70)
 
 The Deviations system reads these views through read-only roles. A view is never changed in place: a change
 of columns means a new `_v2` view, and the `_v1` view stays until this system stops reading it. Every row
@@ -136,6 +136,17 @@ never automatic). Read: `signal_id bigint`, `product_code`, `product_name`, `ite
 last 30 days (from `sent_at`) is filed once (`source_ref` `ops:cpv:<signal_id>`) by `ops.auto` in the area "Operations
 CPV (automatic)": title and text from the view plus the product, batch and parameter, the batch pulled (`from` `ops`,
 not typed; a person cannot set it). Read in a read-only transaction with this app's own login. No link = nothing read.
+
+## Medhanta Historian (historian), platform link `HISTORIAN_DATABASE_URL` (D-70)
+
+The Historian publishes `report.deviation_note_v1` (its migration `0010_links_cpv_notes.sql`, phase 2-3 C2): TrueBatch's
+columns plus `equipment_id` (master-data id), `equipment_code`, `title`, `event_at`, `last_at`, `events`, `kind`
+(`alarm` or `anomaly`), `trend_url`, `sent_by`. Read: rows with `sent_at` set and `reference` null, sent in the last 30
+days. Each is filed once (`source_ref` `historian:note:<note_id>`) by `historian.auto`: title from the view, the note and
+"Open the trend in Historian: <trend_url>" in the text, Equipment = `equipment_code` (matched to master data when linked),
+area = the master-data area of the equipment's room, else "Historian (automatic)"; no batch = no product or batch
+concerned, else the batch pulled with its product (`from` `historian`). Read-only transaction, this app's own login.
+No link = nothing read.
 
 ## Shared demo scenario## Shared demo scenario (Logbook test data)
 
