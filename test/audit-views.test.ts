@@ -76,6 +76,9 @@ describe('auditor views (D-71)', () => {
     row = await detail(number);
     expect(row).toMatchObject({ status: 'closed', root_cause: 'Feeder paddle worn.', root_cause_category: TOOLS.rootCauseCategory, investigation_signed_by: 'US2',
       final_impact: 'Drifted tablets rejected; rest within limits.', approved_by: null, closed_by: 'QA2', capa_numbers: [k.json().number] });
+    expect(row).toMatchObject({ root_cause_methods: ['five_whys', 'is_is_not', 'six_m', 'barrier_analysis', 'fmea'], five_whys: 'Because A / Because B / Because no interlock',
+      most_likely_cause: false, human_error: false, other_batches: ['Metformin 500 MET-30: not_affected'], no_other_batches_reason: null, conclusion: 'Reject the drifted tablets.',
+      initial_impact: 'Being assessed.', final_other_batches_affected: 'no', closure_summary: 'Tablets rejected.', no_capa_reason: null, weak_capa_justification: null });
     expect(row.investigation_signed_at).toEqual(await signedAt('investigation_complete'));
     expect(row.closed_at).toEqual(await signedAt('closed'));
     expect(row.read_at.getTime()).toBeGreaterThanOrEqual(row.data_as_of.getTime());
@@ -83,6 +86,18 @@ describe('auditor views (D-71)', () => {
     // A reopened deviation is not closed: no closing signer until it is closed again.
     expect((await call(t.app, c.qa1!, 'POST', `/api/deviations/${id}/reopen`, { reason: 'Customer complaint on MET-31', signature: sig('qa1') })).statusCode).toBe(200);
     expect(await detail(number)).toMatchObject({ status: 'closure', closed_by: null, closed_at: null });
+  });
+
+  it('DV-08: a minor deviation closed without a CAPA shows QA\'s reason; no other batch checked shows why', async () => {
+    const r = await call(t.app, c.us1!, 'POST', '/api/deviations', report({ title: 'Label smudge' }));
+    const { id, number } = r.json() as { id: number; number: string };
+    await call(t.app, c.qa1!, 'POST', `/api/deviations/${id}/classify`, { classification: 'minor', typeId, impact: 'Cosmetic only.', investigatorId: ids.us2, productBatchChecked: true });
+    expect((await call(t.app, c.us2!, 'POST', `/api/deviations/${id}/investigate`, {
+      data: { ...TOOLS, rootCause: 'Ink roller dirty.', otherBatches: [], noOtherReason: 'Roller cleaned before the next batch.', conclusion: 'Relabel.' }, signature: sig('us2') })).statusCode).toBe(200);
+    expect((await call(t.app, c.qa1!, 'POST', `/api/deviations/${id}/close`, { data: { summary: 'Relabelled.', noCapaReason: 'Roller cleaning added to the shift check already.',
+      finalImpact: { productQuality: 'no', patientSafety: 'no', otherBatches: 'no', notes: 'None.' } }, signature: sig('qa1') })).statusCode).toBe(200);
+    expect(await detail(number)).toMatchObject({ status: 'closed', capa_numbers: [], other_batches: [], no_other_batches_reason: 'Roller cleaned before the next batch.',
+      no_capa_reason: 'Roller cleaning added to the shift check already.' });
   });
 
   it('DV-02: a planned deviation shows its QA approval signer and time', async () => {
@@ -99,11 +114,17 @@ describe('auditor views (D-71)', () => {
   it('DV-09: report.capa_v1 gives the effectiveness check (due, when, result) and the closing signature, columns added at the end', async () => {
     const cols = (await t.owner.unsafe(`select column_name from information_schema.columns where table_schema = $1 and table_name = 'capa_v1' order by ordinal_position`, [`${schema}_report`])).map((x) => x.column_name);
     expect(cols).toEqual(['number', 'status', 'due_date', 'deviation_number', 'description', 'source', 'read_at', 'data_as_of',
-      'effectiveness_mode', 'effectiveness_due', 'effectiveness_checked_at', 'effectiveness_result', 'effectiveness_note', 'verified_by', 'verified_at', 'closed_by', 'closed_at']);
+      'effectiveness_mode', 'effectiveness_due', 'effectiveness_checked_at', 'effectiveness_result', 'effectiveness_note', 'verified_by', 'verified_at', 'closed_by', 'closed_at',
+      'original_due_date', 'due_date_extensions']);
 
     // A dedicated check: verified by QA1, found not effective and closed by QA2.
     const a = (await call(t.app, c.qa1!, 'POST', '/api/capas', { source: 'audit', sourceRef: 'IA-2026-11 finding 2', type: 'preventive', strength: 'strong', description: 'Interlock the feeder speed', ownerId: ids.us3, dueDate: inDays(20) })).json();
     expect(await capaRow(a.number)).toMatchObject({ status: 'open', effectiveness_mode: null, effectiveness_due: null, verified_by: null, closed_by: null });
+    // Due date moved later twice, earlier once: two extensions; the original stays.
+    for (const d of [inDays(30), inDays(45), inDays(25)])
+      expect((await call(t.app, c.qa1!, 'POST', `/api/capas/${a.id}/due-date`, { dueDate: d, reason: 'Parts on order' })).statusCode).toBe(200);
+    const moved = await capaRow(a.number);
+    expect([moved.original_due_date.toISOString().slice(0, 10), moved.due_date_extensions]).toEqual([inDays(20), 2]);
     await call(t.app, c.us3!, 'POST', `/api/capas/${a.id}/done`, { note: 'Interlock installed, change CC-77.' });
     const due = inDays(40);
     expect((await call(t.app, c.qa1!, 'POST', `/api/capas/${a.id}/verify`, { effectiveness: { mode: 'check', checkDue: due, how: 'No drift in 10 batches.' }, versionId: await latestVersion(a.id), signature: sig('qa1') })).statusCode).toBe(200);

@@ -52,7 +52,36 @@ select d.number, d.planned, d.classification, d.step as status,
     (select max(s.saved_at) from sections s where s.deviation_id = d.id),
     (select max(g.signed_at) from sections s join signatures g on g.object_type = 'section' and g.object_id = s.id
      where s.deviation_id = d.id),
-    (select max(c.raised_at) from capas c where c.deviation_id = d.id)) as data_as_of
+    (select max(c.raised_at) from capas c where c.deviation_id = d.id)) as data_as_of,
+  -- Added at the end (auditor cards): how the root cause was found and what the investigation and closure say.
+  -- root_cause_methods: the tools the latest investigation holds (five_whys always; is_is_not, six_m (6M fishbone),
+  -- fishbone (before S13), barrier_analysis, fmea, kepner_tregoe, fault_tree when used); five_whys: the answers in order.
+  -- other_batches: the other batches or products checked, "<product> <batch>: affected|not_affected" (DV-06), else
+  -- no_other_batches_reason. no_capa_reason / weak_capa_justification: QA's reasons at closure (D-33), empty when not needed.
+  array_remove(array[
+    case when jsonb_typeof(inv.data->'fiveWhys') = 'object' then 'five_whys' end,
+    case when jsonb_typeof(inv.data->'isIsNot') = 'object' then 'is_is_not' end,
+    case when jsonb_typeof(inv.data->'sixM') = 'object' then 'six_m' end,
+    case when jsonb_typeof(inv.data->'fishbone') = 'object' then 'fishbone' end,
+    case when jsonb_typeof(inv.data->'barriers') = 'array' and jsonb_array_length(inv.data->'barriers') > 0 then 'barrier_analysis' end,
+    case when jsonb_typeof(inv.data->'fmea') = 'object' then 'fmea' end,
+    case when jsonb_typeof(inv.data->'kt') = 'object' then 'kepner_tregoe' end,
+    case when jsonb_typeof(inv.data->'faultTree') = 'object' then 'fault_tree' end], null) as root_cause_methods,
+  (select string_agg(nullif(w->>'answer', ''), ' / ' order by n) from jsonb_array_elements(
+     case when jsonb_typeof(inv.data->'fiveWhys'->'whys') = 'array' then inv.data->'fiveWhys'->'whys' else '[]'::jsonb end) with ordinality x(w, n)) as five_whys,
+  (inv.data->>'mostLikely')::boolean as most_likely_cause,
+  (inv.data->>'humanError')::boolean as human_error,
+  nullif(inv.data->>'humanErrorJustification', '') as human_error_justification,
+  array(select concat_ws(' ', b->>'product', b->>'batch') || coalesce(': ' || (b->>'outcome'), '') from jsonb_array_elements(
+     case when jsonb_typeof(inv.data->'otherBatches') = 'array' then inv.data->'otherBatches' else '[]'::jsonb end) b) as other_batches,
+  nullif(inv.data->>'noOtherReason', '') as no_other_batches_reason,
+  nullif(inv.data->>'conclusion', '') as conclusion,
+  rp.data->'initialImpact'->>'notes' as initial_impact,
+  cs.data->'finalImpact'->>'otherBatches' as final_other_batches_affected,
+  nullif(cs.data->>'summary', '') as closure_summary,
+  nullif(cs.data->>'disposition', '') as batch_disposition,
+  nullif(cs.data->>'noCapaReason', '') as no_capa_reason,
+  nullif(cs.data->>'weakCapaJustification', '') as weak_capa_justification
 from deviations d
 left join latest_sections rp on rp.deviation_id = d.id and rp.kind = 'report'
 left join latest_sections cl on cl.deviation_id = d.id and cl.kind = 'classification'
@@ -82,7 +111,11 @@ select c.number, c.step as status, c.due_date, d.number as deviation_number, l.d
   l.data->'checkResult'->>'note' as effectiveness_note,
   gv.printed_name as verified_by, gv.signed_at as verified_at,
   case when c.step = 'closed' then coalesce(gk.printed_name, gv.printed_name) end as closed_by,
-  case when c.step = 'closed' then coalesce(gk.signed_at, gv.signed_at) end as closed_at
+  case when c.step = 'closed' then coalesce(gk.signed_at, gv.signed_at) end as closed_at,
+  -- The due date as raised and how often it was moved later (a correction or "change due date", with its reason).
+  (select (v.data->>'dueDate')::date from capa_versions v where v.capa_id = c.id order by v.version limit 1) as original_due_date,
+  (select count(*)::int from capa_versions v join capa_versions p on p.capa_id = v.capa_id and p.version = v.version - 1
+    where v.capa_id = c.id and (v.data->>'dueDate')::date > (p.data->>'dueDate')::date) as due_date_extensions
 from capas c
 left join deviations d on d.id = c.deviation_id
 join latest_capa_versions l on l.capa_id = c.id
