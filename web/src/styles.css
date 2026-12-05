@@ -345,3 +345,32 @@ ul.tree .row { margin: 2px 0; }
   .row button.tab { flex: 0 0 auto; }
 }
 .more { margin: -8px 0 18px; display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+
+/* Phone width: one Menu button opens the tabs (as in the other products); desktop keeps the tab row. */
+.menu-panel { display: contents; }
+.menu-btn { display: none; }
+@media (max-width: 640px) {
+  .bar { flex-wrap: nowrap; justify-content: space-between; padding: 8px 16px 11px; }
+  .brand { min-width: 0; }
+  .menu-btn { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 8px 14px; border: 1px solid var(--line-strong); border-radius: 10px;
+    background: #fff; color: var(--brand-grey); font: inherit; font-weight: 600; cursor: pointer; flex: none; }
+  .menu-btn[aria-expanded='true'] { background: var(--brand-soft); color: var(--brand); border-color: var(--brand); }
+  .menu-icon, .menu-icon::before, .menu-icon::after { display: block; width: 18px; height: 2px; border-radius: 2px; background: currentColor; position: relative; }
+  .menu-icon::before, .menu-icon::after { content: ''; position: absolute; left: 0; }
+  .menu-icon::before { top: -6px; } .menu-icon::after { top: 6px; }
+  .menu-panel { display: none; }
+  .menu-panel.open { display: grid; gap: 10px; position: absolute; top: 100%; left: 0; right: 0; padding: 10px 16px 16px; background: #fff;
+    box-shadow: 0 10px 20px rgba(60, 40, 30, 0.12); border-top: 1px solid var(--line); max-height: calc(100vh - 70px); overflow-y: auto; }
+  .menu-panel nav { flex-direction: column; flex-wrap: nowrap; }
+  .menu-panel nav .tab { display: flex; align-items: center; justify-content: flex-start; text-align: left; width: 100%; min-height: 44px; }
+  .menu-panel .who { justify-content: space-between; border-top: 1px solid var(--line); padding-top: 8px; }
+
+  /* A list as cards: one card per row, every field with its label (number, title, batch, area, class, status, target date). */
+  table.cards, table.cards tbody { display: block; background: none; border: 0; box-shadow: none; overflow: visible; }
+  table.cards thead { display: none; }
+  table.cards tr { display: grid; gap: 4px; padding: 12px 14px; margin-bottom: 10px; background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow); }
+  table.cards td { display: grid; grid-template-columns: 7.5em minmax(0, 1fr); gap: 8px; padding: 2px 0; border: 0; white-space: normal; overflow-wrap: anywhere; }
+  table.cards td::before { content: attr(data-label); color: var(--muted); font-size: 0.85rem; }
+  table.list.cards td:first-child { white-space: normal; }
+  table.cards td .link { padding: 0 4px 0 0; min-height: 0; text-align: left; }
+}

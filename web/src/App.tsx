@@ -17,6 +17,8 @@ export function App() {
   const [me, setMe] = useState<Me | null | undefined>(undefined);
   const [page, setPage] = useState<Page>('home');
   const [openId, setOpenId] = useState(0);
+  // Phone width: the tabs fold behind one Menu button, as in the other products (desktop shows them as before).
+  const [menuOpen, setMenuOpen] = useState(false);
   // A simulated plant says so on every screen, the sign-in screen too (GET /api/health needs no session); its server
   // time sets the screens' "now".
   const [simulated, setSimulated] = useState(false);
@@ -64,8 +66,13 @@ export function App() {
   return (
     <>
       {banner}
-      <header className="bar">
+      <header className="bar" onKeyDown={(e) => { if (e.key === 'Escape') setMenuOpen(false); }}>
         <span className="brand"><img src="/brand/dive-mark.svg" alt="" /><span><b>Medhanta DIVE</b></span></span>
+        <button type="button" className="menu-btn" aria-expanded={menuOpen} aria-controls="top-menu" onClick={() => setMenuOpen(!menuOpen)}>
+          <span className="menu-icon" aria-hidden="true" />Menu
+        </button>
+        <div id="top-menu" className={menuOpen ? 'menu-panel open' : 'menu-panel'}
+          onClick={(e) => { if ((e.target as HTMLElement).closest('nav button, .who button')) setMenuOpen(false); }}>
         <nav>
           {!isAdmin && tab('home', 'Deviations')}
           {!isAdmin && tab('capas', 'CAPAs')}
@@ -77,6 +84,7 @@ export function App() {
           {me.fullName}
           <button className="link" onClick={logout}>Log out</button>
         </span>
+        </div>
       </header>
       <main className="page">
         <Alerts me={me} />
