@@ -63,6 +63,10 @@ the trend view and PDF copies support reviews and inspections.
    (deviation number, status, classification, opened and closed times, and each product and batch it names). The status is
    one of classification, approval, investigation, closure, closed, rejected or cancelled (QA's "not a deviation", D-67);
    closed, rejected and cancelled are ended.
+   For an automated auditor (D-71): `report.deviation_detail_v1` (one row per deviation: target date now and at first,
+   extensions, investigator, impact, root cause, the QA signatures and the CAPAs) and the effectiveness check and closing
+   signature at the end of `report.capa_v1`. No role is made for it: on the platform the auditor's login is granted it by
+   the link switch; standalone, a site grants `SELECT` on the view to a read-only role of its own.
 8. Schedule the daily backup (DV-22) with an off-host copy, e.g. cron
    `15 1 * * * DATABASE_URL=... BACKUP_DIR=/backups OFFSITE_DIR=/mnt/offsite /opt/deviations/ops/backup.sh`.
    With Docker (no database port on the host), give `COMPOSE="docker compose -p <project> -f ... -f ..."` instead of

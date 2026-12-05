@@ -103,7 +103,8 @@ describe('Deviations on a platform database (D-42)', () => {
   it('DV-08 report.capa_v1 for the ASSURE link: same name, version and columns on the platform as standalone', async () => {
     const schema = (await standalone.owner<{ s: string }[]>`select current_schema() as s`)[0]!.s;
     const platform = await columns(su, 'report');
-    expect(platform.map((c) => c.name)).toEqual(['number', 'status', 'due_date', 'deviation_number', 'description', 'source', 'read_at', 'data_as_of']);
+    expect(platform.map((c) => c.name)).toEqual(['number', 'status', 'due_date', 'deviation_number', 'description', 'source', 'read_at', 'data_as_of',
+      'effectiveness_mode', 'effectiveness_due', 'effectiveness_checked_at', 'effectiveness_result', 'effectiveness_note', 'verified_by', 'verified_at', 'closed_by', 'closed_at']);   // D-71: effectiveness and closure for the auditor
     expect(platform).toEqual(await columns(standalone.owner, `${schema}_report`));
     // The platform's link switch can grant it: a published view in schema report, named <name>_v<n>.
     expect((await su`select 1 from pg_views where schemaname = 'report' and viewname = 'capa_v1'`).length).toBe(1);
@@ -116,6 +117,17 @@ describe('Deviations on a platform database (D-42)', () => {
       'product', 'batch', 'batch_norm', 'outcome', 'read_at', 'data_as_of', 'title', 'source_ref']);   // title, source_ref: D-50
     expect(platform).toEqual(await columns(standalone.owner, `${schema}_report`, 'deviation_v1'));
     expect((await su`select 1 from pg_views where schemaname = 'report' and viewname = 'deviation_v1'`).length).toBe(1);
+  });
+
+  it('DV-11 report.deviation_detail_v1 for the auditor (D-71): one row per deviation, same columns on the platform as standalone', async () => {
+    const schema = (await standalone.owner<{ s: string }[]>`select current_schema() as s`)[0]!.s;
+    const platform = await columns(su, 'report', 'deviation_detail_v1');
+    expect(platform.map((c) => c.name)).toEqual(['number', 'planned', 'classification', 'status', 'title', 'opened_at', 'event_at',
+      'target_date', 'original_target_date', 'extensions', 'investigator', 'impact_assessment', 'root_cause', 'root_cause_category',
+      'investigation_signed_by', 'investigation_signed_at', 'final_impact', 'classified_by', 'classified_at', 'approved_by', 'approved_at',
+      'closed_by', 'closed_at', 'capa_numbers', 'qms_capa_numbers', 'source_ref', 'read_at', 'data_as_of']);
+    expect(platform).toEqual(await columns(standalone.owner, `${schema}_report`, 'deviation_detail_v1'));
+    expect((await su`select 1 from pg_views where schemaname = 'report' and viewname = 'deviation_detail_v1'`).length).toBe(1);
   });
 
   it('DV-15 on the platform the app reads its own database from DEVIATIONS_DATABASE_URL, and the Logbook from LOGBOOK_DATABASE_URL', () => {
