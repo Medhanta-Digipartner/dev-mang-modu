@@ -62,20 +62,20 @@ export function Home({ me, onReport, onOpen, onCapas }: { me: Me; onReport: () =
       {rows.length === 0 ? (
         <p className="muted">{q ? 'Nothing found.' : view === 'mine' ? 'Nothing is waiting for you.' : 'No deviations here.'}</p>
       ) : (
-        <table className="list">
+        <table className="list cards">
           <thead>
             <tr><th>Number</th><th>Title</th><th>Product / batch</th><th>Area</th><th>Class</th><th>Status</th><th>Target date</th></tr>
           </thead>
           <tbody>
             {shown.map((d) => (
               <tr key={d.id} className="click" onClick={() => onOpen(d.id)}>
-                <td><button className="link">{d.number}</button>{d.planned && <span className="muted"> · planned</span>}</td>
-                <td title={d.title}>{titleText(d.title)}</td>
-                <td>{d.batches || <span className="muted">none</span>}</td>
-                <td>{d.area}</td>
-                <td>{d.classification ? CLASS_LABEL[d.classification] : '—'}</td>
-                <td><span className={`chip ${STEP_CHIP[d.step]}`}>{STEP_LABEL[d.step]}</span>{d.openCapas > 0 && <span className="chip">{d.openCapas} CAPA{d.openCapas > 1 ? 's' : ''} open</span>}{d.waitingForMe && <span className="chip chip-info">you</span>}</td>
-                <td>{d.overdue ? <span className="chip chip-bad">Overdue · {plantDate(d.targetDate)}</span> : plantDate(d.targetDate)}</td>
+                <td data-label="Number"><span><button className="link">{d.number}</button>{d.planned && <span className="muted"> · planned</span>}</span></td>
+                <td data-label="Title" title={d.title}>{titleText(d.title)}</td>
+                <td data-label="Product / batch">{d.batches || <span className="muted">none</span>}</td>
+                <td data-label="Area">{d.area}</td>
+                <td data-label="Class">{d.classification ? CLASS_LABEL[d.classification] : '—'}</td>
+                <td data-label="Status"><span><span className={`chip ${STEP_CHIP[d.step]}`}>{STEP_LABEL[d.step]}</span>{d.openCapas > 0 && <span className="chip">{d.openCapas} CAPA{d.openCapas > 1 ? 's' : ''} open</span>}{d.waitingForMe && <span className="chip chip-info">you</span>}</span></td>
+                <td data-label="Target date"><span>{d.overdue ? <span className="chip chip-bad">Overdue · {plantDate(d.targetDate)}</span> : plantDate(d.targetDate)}</span></td>
               </tr>
             ))}
           </tbody>
