@@ -1,4 +1,5 @@
 import { plantDateTime, plantDay } from '../../server/words.js';
+import { serverNow } from './clock.js';
 export class ApiError extends Error {
   constructor(
     public status: number,
@@ -183,8 +184,8 @@ export interface Deviation {
   attachments: { id: number; filename: string; mime: string; size: number; sha256: string; uploadedAt: string; uploadedBy: string; uploaderId: number; withdrawnReason: string | null; withdrawnAt: string | null }[];
 }
 
-// A datetime-local value in the browser's own zone.
-export function localInputValue(d: Date = new Date()): string {
+// A datetime-local value in the browser's own zone (default: the server's now).
+export function localInputValue(d: Date = serverNow()): string {
   return new Date(d.getTime() - d.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
 }
 

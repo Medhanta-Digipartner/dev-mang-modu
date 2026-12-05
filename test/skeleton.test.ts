@@ -16,6 +16,18 @@ describe('skeleton', () => {
     expect(res.json().serverTime).toMatch(/Z$/);
   });
 
+  it('health says simulated only on a simulated plant, with the server time', async () => {
+    expect((await t.app.inject({ method: 'GET', url: '/api/health' })).json()).not.toHaveProperty('simulated');
+    const sim = await freshApp({ simulated: true });
+    try {
+      const h = (await sim.app.inject({ method: 'GET', url: '/api/health' })).json();
+      expect(h.simulated).toBe(true);
+      expect(Number.isNaN(Date.parse(h.serverTime))).toBe(false);
+    } finally {
+      await sim.close();
+    }
+  });
+
   it('migrations are recorded and re-running applies nothing', async () => {
     const rows = await t.owner`select name from schema_migrations`;
     expect(rows.map((r) => r.name)).toContain('0001_init.sql');

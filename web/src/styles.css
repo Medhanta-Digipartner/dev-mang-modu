@@ -42,6 +42,9 @@ h3 { font-size: 1.02rem; font-weight: 650; margin: 16px 0 6px; }
 .narrow { max-width: 460px; }
 main.page > h2 { margin: 26px 0 10px; }
 
+/* A simulated plant: a calm brown bar above everything */
+.sim-banner { background: #6b4a1f; color: #fff; text-align: center; font-weight: 600; letter-spacing: 0.04em; padding: 4px 16px; font-size: 0.9rem; }
+
 /* Top bar: white, Medhanta mark, orange underline */
 .bar { position: sticky; top: 0; z-index: 10; display: flex; flex-wrap: wrap; gap: 10px 20px; align-items: center; padding: 8px 20px 11px;
   background: #fff; color: var(--brand-grey); box-shadow: 0 2px 12px rgba(60, 40, 30, 0.08); }
@@ -214,6 +217,7 @@ table.audit td { font-size: 0.92rem; }
 
 @media (max-width: 760px) {
   :root { font-size: 16px; }
+  .sim-banner { font-size: 0.72rem; letter-spacing: 0.02em; padding: 3px 10px; }
   .page { padding: 16px 12px 40px; }
   .bar { padding: 8px 12px; }
   .who { width: 100%; justify-content: flex-end; }

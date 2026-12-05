@@ -6,12 +6,13 @@ import {
 } from '../api.js';
 import { SignDialog } from '../components/SignDialog.js';
 import { useShown } from '../components/More.js';
+import { serverNowMs } from '../clock.js';
 
 interface Person { id: number; fullName: string; username: string }
 // A 503 is a cut link ("Connection to core is off", D-44): its message is shown as it is.
 const problemsOf = (err: unknown) => (err instanceof ApiError && err.problems.length ? err.problems
   : err instanceof ApiError && err.status === 503 ? [err.message] : ['Please fill in every field.']);
-const today = () => new Date(Date.now() + 5.5 * 3600_000).toISOString().slice(0, 10);
+const today = () => new Date(serverNowMs() + 5.5 * 3600_000).toISOString().slice(0, 10);
 
 export function CapaTable({ rows, onOpen, showSource = true }: { rows: CapaItem[]; onOpen: (id: number) => void; showSource?: boolean }) {
   // DV-8: 25 at a time.

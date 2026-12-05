@@ -45,6 +45,8 @@ const schema = z.object({
   // DV-3 to DV-5 (4 Dec 2026): core's master data views (report.room_v1, equipment_v1, instrument_v1, product_v1), written
   // by the platform's apply only while the link is on. Absent = off: areas and equipment as before, product codes only.
   MASTER_DATA_DATABASE_URL: optional,
+  // A simulated plant (fictional data on a simulation clock): only 1 turns it on; the screens then say so.
+  MEDHANTA_SIMULATED: z.string().optional().transform((v) => v === '1'),
   // Core's employee view (identity report.employee_v1), read with this app's own login (D-42 slice 4, PL-08).
   IDENTITY_DATABASE_URL: z.string().url(),
 });

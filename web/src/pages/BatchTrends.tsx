@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import { useShown } from '../components/More.js';
 import { api, ApiError, CLASS_LABEL, plantDate, SOURCE_LABEL, STEP_CHIP, STEP_LABEL, type Step } from '../api.js';
+import { serverNowMs } from '../clock.js';
 
 const NONE: never[] = [];
 interface LookupRow {
@@ -22,7 +23,7 @@ interface Trends {
 }
 const CATEGORY: Record<string, string> = { system: 'System', process: 'Process', human: 'Human', equipment: 'Equipment', material: 'Material', environment: 'Environment' };
 
-const monthNow = () => new Date(Date.now() + 5.5 * 3600_000).toISOString().slice(0, 7);
+const monthNow = () => new Date(serverNowMs() + 5.5 * 3600_000).toISOString().slice(0, 7);
 const monthsBetween = (from: string, to: string) => {
   const out: string[] = [];
   let [y, m] = from.split('-').map(Number) as [number, number];

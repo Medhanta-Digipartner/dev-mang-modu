@@ -37,7 +37,8 @@ const signOn = oidcSignOn({ issuer: config.OIDC_ISSUER, clientId: config.OIDC_CL
   redirectUri: config.OIDC_REDIRECT_URI });
 // The signing-proof key is derived from the OIDC client secret, so every instance of the app agrees on it.
 const proofKey = createHash('sha256').update(`deviations-signing-proof:${config.OIDC_CLIENT_SECRET}`).digest();
-const app = await buildApp({ sql, signOn, proofKey, logger: true, cookieSecure: config.COOKIE_SECURE, ai, sources, people: sqlPeople(identity) });
+const app = await buildApp({ sql, signOn, proofKey, logger: true, cookieSecure: config.COOKIE_SECURE, ai, sources, people: sqlPeople(identity),
+  simulated: config.MEDHANTA_SIMULATED });
 
 await app.listen({ port: config.PORT, host: config.HOST });
 const stopIntegrity = scheduleIntegrityCheck(sql, (msg) => app.log.info(msg), (msg) => app.log.error(msg));

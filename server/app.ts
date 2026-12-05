@@ -43,6 +43,8 @@ export interface AppOptions {
   sources?: Sources;
   // Core's employee view, for the write-time check of investigators and CAPA owners (D-42 slice 4, PL-08).
   people: People;
+  // A simulated plant (MEDHANTA_SIMULATED=1): every screen says the data is simulated.
+  simulated?: boolean;
 }
 
 /** A browser page address (the single-page app answers it). Dotfiles (/.env, /.git/config) and file-like paths (*.map, *.js) are not pages: they get a plain 404. */
@@ -51,7 +53,7 @@ const isPagePath = (url: string): boolean => {
   return !/\/\./.test(p) && !/\.[a-z0-9]*[a-z][a-z0-9]*$/i.test(p);
 };
 
-export async function buildApp({ sql, signOn, proofKey = randomBytes(32), logger = false, webRoot, cookieSecure = true, ai, sources = {}, people }: AppOptions): Promise<FastifyInstance> {
+export async function buildApp({ sql, signOn, proofKey = randomBytes(32), logger = false, webRoot, cookieSecure = true, ai, sources = {}, people, simulated = false }: AppOptions): Promise<FastifyInstance> {
   const app = Fastify({ logger, trustProxy: true });
   app.decorate('cookieSecure', cookieSecure);
   app.decorate('proofKey', proofKey);
@@ -73,7 +75,8 @@ export async function buildApp({ sql, signOn, proofKey = randomBytes(32), logger
   app.get('/api/health', async (_req, reply) => {
     try {
       const [row] = await sql<{ now: Date }[]>`select now() as now`;
-      return { status: 'ok', db: 'ok', serverTime: row!.now.toISOString() };
+      // serverTime: the screens' "now" (a simulated plant's clock differs from the browser's).
+      return { status: 'ok', db: 'ok', serverTime: row!.now.toISOString(), ...(simulated ? { simulated: true } : {}) };
     } catch {
       return reply.code(503).send({ status: 'error', db: 'unreachable' });
     }

@@ -9,6 +9,7 @@ import { Admin } from './pages/Admin.js';
 import { CapaList, CapaPage } from './pages/Capas.js';
 import { BatchTrends } from './pages/BatchTrends.js';
 import { Alerts } from './components/Alerts.js';
+import { setServerTime } from './clock.js';
 
 type Page = 'home' | 'report' | 'deviation' | 'capas' | 'capa' | 'batch' | 'admin' | 'audit';
 
@@ -16,6 +17,14 @@ export function App() {
   const [me, setMe] = useState<Me | null | undefined>(undefined);
   const [page, setPage] = useState<Page>('home');
   const [openId, setOpenId] = useState(0);
+  // A simulated plant says so on every screen, the sign-in screen too (GET /api/health needs no session); its server
+  // time sets the screens' "now".
+  const [simulated, setSimulated] = useState(false);
+  useEffect(() => {
+    void api<{ simulated?: boolean; serverTime?: string }>('GET', '/api/health', undefined, true)
+      .then((h) => { setServerTime(h.serverTime); setSimulated(!!h.simulated); }, () => {});
+  }, []);
+  const banner = simulated && <div className="sim-banner" role="note">Simulated demo data · fictional plant</div>;
 
   const refresh = useCallback(async () => {
     // Signed out is a plain answer here, not a 401 (display rule, item 7).
@@ -26,8 +35,8 @@ export function App() {
     void refresh();
   }, [refresh]);
 
-  if (me === undefined) return <main className="page">Loading…</main>;
-  if (me === null) return <Login />;
+  if (me === undefined) return <>{banner}<main className="page">Loading…</main></>;
+  if (me === null) return <>{banner}<Login /></>;
 
   const logout = async () => {
     const r = await api<{ logoutUrl: string | null }>('POST', '/api/logout');
@@ -54,6 +63,7 @@ export function App() {
 
   return (
     <>
+      {banner}
       <header className="bar">
         <span className="brand"><img src="/brand/dive-mark.svg" alt="" /><span><b>Medhanta DIVE</b></span></span>
         <nav>

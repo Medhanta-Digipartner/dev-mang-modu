@@ -20,6 +20,7 @@ import { isOldFmea } from '../../../server/fmea.js';
 import { CapaTable, QmsCapaTable, RaiseForm, RaiseInQms, useQms } from './Capas.js';
 import { QMS_CLOSED, type CapaItem } from '../api.js';
 import { trendLink } from '../trendlink.js';
+import { serverNow } from '../clock.js';
 
 interface Person { id: number; fullName: string; username: string }
 type Kind = 'report' | 'classification' | 'investigation';
@@ -581,7 +582,7 @@ function InvestigationForm({ d, initial, correct, onDone, onCancel }: {
     setMissing(false);
     try {
       const r = await api<{ version: number }>('POST', `/api/deviations/${d.id}/investigation/draft`, { data: data() });
-      setSaved(`Draft ${r.version} saved at ${plantTime(new Date().toISOString())}.`);
+      setSaved(`Draft ${r.version} saved at ${plantTime(serverNow().toISOString())}.`);
     } catch (err) {
       setProblems(problemsOf(err, 'The draft could not be saved.'));
     }
