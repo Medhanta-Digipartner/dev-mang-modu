@@ -1,5 +1,6 @@
 import { plantDateTime, plantDay } from '../../server/words.js';
 import { serverNow } from './clock.js';
+import { sessionEnded } from './session.js';
 export class ApiError extends Error {
   constructor(
     public status: number,
@@ -24,6 +25,8 @@ export async function api<T>(method: 'GET' | 'POST' | 'PATCH' | 'PUT', url: stri
     credentials: 'same-origin',
   });
   const data = await res.json().catch(() => ({}));
+  // P-12: an ended session shows the sign-in screen (session.ts).
+  if (res.status === 401) sessionEnded();
   if (!res.ok) throw new ApiError(res.status, data.error ?? 'error', data.message, data.problems ?? []);
   return data as T;
 }

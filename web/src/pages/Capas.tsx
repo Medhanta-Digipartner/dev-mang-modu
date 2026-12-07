@@ -50,12 +50,13 @@ export function QmsCapaTable({ q }: { q: QmsCapas }) {
   if (q.capas.length === 0) return <p className="muted">No CAPAs in ASSURE here.</p>;
   return (
     <>
-    <table className="list">
+    {/* P-14: the chip under the number and a status that wraps keep the table inside its card at 1366 px. */}
+    <table className="list qms-capas">
       <thead><tr><th>Number</th><th>Title</th><th>Owner</th><th>Status</th><th>CAPA due</th><th>Effectiveness due</th><th>Effective</th></tr></thead>
       <tbody>
         {shown.map((c: QmsCapa) => (
           <tr key={c.capa_number}>
-            <td>{c.capa_number} <span className="chip chip-info">from ASSURE</span></td>
+            <td>{c.capa_number}<br /><span className="chip chip-info">from ASSURE</span></td>
             <td>{c.title}{c.source_kind === 'deviation' && c.source_ref && !c.title.includes(c.source_ref) ? <span className="muted small"> · {c.source_ref}</span> : null}</td>
             <td>{qmsCapaOwner(c) ?? '—'}</td>
             <td><span className={`chip ${QMS_CLOSED.includes(c.status) ? 'chip-ok' : 'chip-info'}`}>{c.status_text}</span></td>

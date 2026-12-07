@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { api, can, type Me } from './api.js';
 import { Login } from './pages/Login.js';
 import { AuditTrail } from './pages/AuditTrail.js';
@@ -10,13 +10,31 @@ import { CapaList, CapaPage } from './pages/Capas.js';
 import { BatchTrends } from './pages/BatchTrends.js';
 import { Alerts } from './components/Alerts.js';
 import { setServerTime } from './clock.js';
+import { onSessionEnd, returnAfterSignIn } from './session.js';
 
 type Page = 'home' | 'report' | 'deviation' | 'capas' | 'capa' | 'batch' | 'admin' | 'audit';
+const PAGES: Page[] = ['home', 'report', 'deviation', 'capas', 'capa', 'batch', 'admin', 'audit'];
+const WITH_ID: Page[] = ['deviation', 'capa'];
+// P-12: the open screen is kept in the address (#deviation/12), so signing in again comes back to it.
+function fromHash(): { page: Page; id: number } {
+  const [p, id] = location.hash.slice(1).split('/');
+  const page = PAGES.includes(p as Page) ? (p as Page) : 'home';
+  if (!WITH_ID.includes(page)) return { page, id: 0 };
+  return Number(id) > 0 ? { page, id: Number(id) } : { page: 'home', id: 0 };
+}
 
 export function App() {
   const [me, setMe] = useState<Me | null | undefined>(undefined);
-  const [page, setPage] = useState<Page>('home');
-  const [openId, setOpenId] = useState(0);
+  const [page, setPage] = useState<Page>(() => fromHash().page);
+  const [openId, setOpenId] = useState(() => fromHash().id);
+  useEffect(() => {
+    history.replaceState(null, '', location.pathname + location.search + (page === 'home' ? '' : `#${page}${WITH_ID.includes(page) ? `/${openId}` : ''}`));
+  }, [page, openId]);
+  // P-12: an API call answering 401 shows the sign-in screen; the "session has ended" line only after a signed-in screen.
+  const [ended, setEnded] = useState(false);
+  const signedIn = useRef(false);
+  useEffect(() => { signedIn.current = !!me; }, [me]);
+  useEffect(() => onSessionEnd(() => { if (signedIn.current) setEnded(true); setMe(null); }), []);
   // Phone width: the tabs fold behind one Menu button, as in the other products (desktop shows them as before).
   const [menuOpen, setMenuOpen] = useState(false);
   // A simulated plant says so on every screen, the sign-in screen too (GET /api/health needs no session); its server
@@ -30,7 +48,14 @@ export function App() {
 
   const refresh = useCallback(async () => {
     // Signed out is a plain answer here, not a 401 (display rule, item 7).
-    setMe((await api<{ me: Me | null }>('GET', '/api/session')).me);
+    const m = (await api<{ me: Me | null }>('GET', '/api/session')).me;
+    if (m) {
+      returnAfterSignIn();
+      const h = fromHash();
+      setPage(h.page);
+      setOpenId(h.id);
+    }
+    setMe(m);
   }, []);
 
   useEffect(() => {
@@ -38,7 +63,7 @@ export function App() {
   }, [refresh]);
 
   if (me === undefined) return <>{banner}<main className="page">Loading…</main></>;
-  if (me === null) return <>{banner}<Login /></>;
+  if (me === null) return <>{banner}<Login ended={ended} /></>;
 
   const logout = async () => {
     const r = await api<{ logoutUrl: string | null }>('POST', '/api/logout');

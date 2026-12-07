@@ -203,6 +203,7 @@ table.audit td { font-size: 0.92rem; }
 .login > .muted { margin: 0 auto 18px; max-width: 420px; }
 .login-logo { display: block; width: 260px; max-width: 70%; height: auto; margin: 0 auto 18px; }
 .login .card { border-top: 4px solid var(--brand); text-align: left; }
+.login .session-ended { margin: 0 0 12px; }
 
 /* S10: voice notes */
 .voice { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: -4px 0 8px; }
@@ -273,6 +274,8 @@ table.trend td:first-child, table.trend th:first-child { text-align: left; }
 table.trend tr.total td { border-top: 2px solid var(--line-strong); font-weight: 600; }
 @media print { header.bar, form.filters, form.row { display: none; } }
 table.list td:first-child { white-space: nowrap; }
+.qms-capas .chip { white-space: normal; border-radius: 12px; }
+.qms-capas .chip::before { flex: none; }
 .scroll { overflow-x: auto; }
 .stat-link { padding: 14px 16px; border-radius: var(--radius); }
 
