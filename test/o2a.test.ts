@@ -169,10 +169,16 @@ describe('DIVE fixes, other products part 2 (4 Dec 2026)', () => {
     expect(tr.counts.map((x) => x.key)).not.toContain('not classified');
   });
 
-  it('DV-11: a minor deviation signs with the root cause, the 5 whys and the other batches; a major one still needs every tool', async () => {
-    const short = { fiveWhys: TOOLS.fiveWhys, rootCauseCategory: 'equipment', rootCause: 'Punch worn.', otherBatches: [], noOtherReason: 'Punch used on this batch only.' };
+  it('DV-11: a minor deviation signs with the root cause, the 5 whys, the other batches and the conclusion; a major one still needs every tool', async () => {
+    const short = { fiveWhys: TOOLS.fiveWhys, rootCauseCategory: 'equipment', rootCause: 'Punch worn.', otherBatches: [], noOtherReason: 'Punch used on this batch only.', conclusion: 'Punch replaced; batch released.' };
     const minor = (await file()).id;
     await classify(minor, 'minor');
+    // P-19 (DV-07): an empty conclusion is refused for a minor deviation too, with a clear message.
+    const empty = await call(t.app, c.ivo2!, 'POST', `/api/deviations/${minor}/investigate`, { data: { ...short, conclusion: '  ' }, signature: sig('ivo2') });
+    expect(empty.statusCode).toBe(400);
+    expect(empty.json().problems).toEqual(['Conclusion: required. Write what the investigation concluded before signing.']);
+    const check = await call(t.app, c.ivo2!, 'POST', `/api/deviations/${minor}/investigation/check`, { data: { ...short, conclusion: '' } });
+    expect(check.json().problems).toContain('Conclusion: required. Write what the investigation concluded before signing.');
     const r = await call(t.app, c.ivo2!, 'POST', `/api/deviations/${minor}/investigate`, { data: short, signature: sig('ivo2') });
     expect(r.statusCode, r.body).toBe(200);
     expect((await get(minor)).minor).toBe(true);
@@ -182,9 +188,9 @@ describe('DIVE fixes, other products part 2 (4 Dec 2026)', () => {
     expect(w.json().problems).toContain('5 Whys: required.');
     const major = (await file()).id;
     await classify(major, 'major');
-    const m = await call(t.app, c.ivo2!, 'POST', `/api/deviations/${major}/investigate`, { data: short, signature: sig('ivo2') });
+    const m = await call(t.app, c.ivo2!, 'POST', `/api/deviations/${major}/investigate`, { data: { ...short, conclusion: '' }, signature: sig('ivo2') });
     expect(m.statusCode).toBe(400);
-    expect(m.json().problems).toEqual(expect.arrayContaining(['Is / Is Not: required.', '6M fishbone: required.', 'Barrier analysis: required.', 'FMEA: required.', 'Conclusion: required.']));
+    expect(m.json().problems).toEqual(expect.arrayContaining(['Is / Is Not: required.', '6M fishbone: required.', 'Barrier analysis: required.', 'FMEA: required.', 'Conclusion: required. Write what the investigation concluded before signing.']));
   });
 
   it('AS-5: an ASSURE CAPA shows its own due date, its effectiveness due date and the plan owner apart', async () => {

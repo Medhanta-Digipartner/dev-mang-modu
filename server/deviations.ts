@@ -265,8 +265,9 @@ export const faultTreeData = z.object({
   }
 });
 // Which context-dependent tools a deviation needs (D-33): KT for lab / OOS types, the fault tree when critical.
-// DV-11 (4 Dec 2026, minimum compliance): a minor deviation needs only the root cause, the 5 whys and the other batches;
-// Is / Is Not, the 6M fishbone, the barrier analysis, the FMEA and the conclusion are needed for major and critical ones.
+// DV-11 (4 Dec 2026, minimum compliance): a minor deviation needs only the root cause, the 5 whys, the other batches and
+// the conclusion; Is / Is Not, the 6M fishbone, the barrier analysis and the FMEA are needed for major and critical ones.
+// DV-07 (P-19): every investigation is signed with a conclusion, minor ones too.
 // Returns the problems and the data to store: a tool that applies is stored as checked (trimmed, known fields
 // only); a tool that does not apply is kept only if it is valid (e.g. from before a reclassification), else dropped.
 export type ToolContext = { labOos: boolean; critical: boolean; minor?: boolean };
@@ -284,7 +285,7 @@ export function applyContext<T extends ToolKeys>(d: T, ctx: ToolContext): { prob
     else if (needed) problems.push(...r.error.issues.map((i) => i.message));
     else delete data[key];
   }
-  if (full && !String(d.conclusion ?? '').trim()) problems.push('Conclusion: required.');
+  if (!String(d.conclusion ?? '').trim()) problems.push('Conclusion: required. Write what the investigation concluded before signing.');
   return { problems, data };
 }
 export const contextProblems = (d: ToolKeys, ctx: ToolContext) => applyContext(d, ctx).problems;
@@ -320,7 +321,7 @@ export const investigationData = z
     // DV-06 / 211.192: other batches and products checked, or why none could be associated.
     otherBatches: z.array(productBatch.extend({ outcome: z.enum(['affected', 'not_affected']) })).max(50),
     noOtherReason: z.string().trim().max(2000).default(''),
-    // DV-11: required for major and critical deviations (applyContext).
+    // DV-07: required for every deviation (applyContext).
     conclusion: z.string().trim().max(5000).default(''),
   })
   .superRefine((d, ctx) => {

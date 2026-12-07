@@ -611,8 +611,8 @@ function InvestigationForm({ d, initial, correct, onDone, onCancel }: {
     <form className="form" onSubmit={submit}>
       {draft && !initial && <p className="muted small">Continuing from draft {latestOf(d, 'investigation_draft')!.version}.</p>}
       {beforeTools && <p className="chip-warn small">This investigation was signed before the tools below were required. A correction completes them (Is / Is Not, 6M, 5 Whys, category).</p>}
-      {/* DV-11: a minor deviation needs the root cause, the 5 whys and the other batches only (minimum compliance). */}
-      {minor && <p className="muted small">Minor deviation: write the 5 whys, the root cause and the other batches checked. The other tools are for major and critical deviations.</p>}
+      {/* DV-11: a minor deviation needs the root cause, the 5 whys, the other batches and the conclusion only (minimum compliance). */}
+      {minor && <p className="muted small">Minor deviation: write the 5 whys, the root cause, the other batches checked and the conclusion. The other tools are for major and critical deviations.</p>}
       {!minor && <><details className="tool" open>
         <summary>1. Is / Is Not: narrow the scope *</summary>
         <p className="muted small">For each line: where the problem is, where it is not, and what that tells you.</p>
@@ -674,7 +674,7 @@ function InvestigationForm({ d, initial, correct, onDone, onCancel }: {
         <button type="button" onClick={() => setRows([...rows, { product: '', batch: '', outcome: 'not_affected' }])}>Add a batch checked</button>
         {rows.length === 0 && <label>Or: why no other batch or product could be affected<input value={f.noOtherReason} onChange={(e) => setF({ ...f, noOtherReason: e.target.value })} /></label>}
       </div>
-      <label>Conclusion{minor ? ' (optional)' : ' *'}<textarea rows={3} value={f.conclusion} onChange={(e) => setF({ ...f, conclusion: e.target.value })} /></label>
+      <label>Conclusion *<textarea rows={3} value={f.conclusion} onChange={(e) => setF({ ...f, conclusion: e.target.value })} /></label>
       {correct && <ReasonField value={reason} onChange={setReason} />}
       {problems.length > 0 && <div className="error" role="alert">{missing && <p><b>Still missing:</b></p>}{problems.map((p) => <p key={p}>{p}</p>)}</div>}
       {saved && !problems.length && <p className="muted small" role="status">{saved}</p>}
@@ -682,6 +682,8 @@ function InvestigationForm({ d, initial, correct, onDone, onCancel }: {
         {correct && <button type="button" onClick={onCancel}>Cancel</button>}
         {!correct && <button type="button" onClick={saveDraft}>Save draft</button>}
         <button className="primary" type="submit">{correct ? 'Save correction' : 'Sign investigation complete'}</button>
+        {/* P-19 (DV-07): no signature without a conclusion; the button still lists everything missing (S13) and the server refuses it. */}
+        {!f.conclusion.trim() && <span className="muted small">Write the conclusion to {correct ? 'save' : 'sign'}.</span>}
       </div>
     </form>
       {/* Outside the form: a nested form would submit the page. */}
