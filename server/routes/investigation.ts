@@ -14,7 +14,7 @@ import { assignable } from '../people.js';
 import { INVESTIGATES, can, parseId, requirePermission, type SessionUser } from '../auth.js';
 import { authenticateSigner, contentHash, sign, signBody, SignError } from '../signatures.js';
 import {
-  addSection, applyContext, ended, checkClassification, classificationData, contextProblems, investigationContext, investigationData, investigationDraft, latestId, recomputeStep, reportData, targetDate, writeBatches, ownRows,
+  addSection, applyContext, CONCLUSION_REQUIRED, ended, checkClassification, classificationData, contextProblems, investigationContext, investigationData, investigationDraft, latestId, recomputeStep, reportData, targetDate, writeBatches, ownRows,
   type ClassificationData, type InvestigationData, type ReportData, type Step,
 } from '../deviations.js';
 
@@ -305,7 +305,12 @@ export function investigationRoutes(app: FastifyInstance, sql: Sql, sources: Sou
         // the investigation must first be corrected to add the fault tree or the KT checklist.
         const [inv] = await tx<{ data: InvestigationData }[]>`select data from latest_sections where deviation_id = ${id} and kind = 'investigation'`;
         const toolsNow = contextProblems(inv?.data ?? {}, await investigationContext(tx, id));
-        if (toolsNow.length) return reply.code(409).send({ error: 'tools_missing', problems: [...toolsNow, 'The classification or type changed after the investigation was signed: correct the investigation to add them.'] });
+        // P-21: an investigation signed before P-19 (D-72) may have no conclusion; say so in plain words, not as a
+        // classification or type change.
+        const tools = toolsNow.filter((p) => p !== CONCLUSION_REQUIRED);
+        if (toolsNow.length) return reply.code(409).send({ error: 'tools_missing', problems: [
+          ...(tools.length < toolsNow.length ? ['The investigation has no conclusion: the investigator corrects the investigation, adds the conclusion and signs it again.'] : []),
+          ...(tools.length ? [...tools, 'The classification or type changed after the investigation was signed: correct the investigation to add them.'] : [])] });
         const [count] = await tx<{ n: number }[]>`select count(*)::int as n from capas where deviation_id = ${id}`;
         const n = count!.n + (qmsCapas?.length ?? 0);
         if (n === 0 && d.classification !== 'minor') {

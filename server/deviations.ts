@@ -15,13 +15,15 @@ export type Step = 'classification' | 'approval' | 'investigation' | 'closure' |
 export const ENDED: readonly Step[] = ['closed', 'rejected', 'cancelled'];
 export const ended = (step: string) => (ENDED as readonly string[]).includes(step);
 
-const text = (max: number) => z.string().trim().min(1).max(max);
+// Required text with plain-words messages (never zod's raw "Too small: expected string ..."; 1.28.40).
+const text = (label: string, max: number) =>
+  z.string({ error: `${label}: required.` }).trim().min(1, `${label}: required.`).max(max, `${label}: too long (at most ${max} characters).`);
 // Lower case without spaces, dashes, slashes or dots: "B-123/A" and "b123a" match (DV-11).
 export const normaliseBatch = (b: string) => b.toLowerCase().replace(/[\s\-/._]+/g, '');
 
 const productBatch = z.object({
-  product: text(200),
-  batch: text(80).refine((b) => normaliseBatch(b).length > 0, 'A batch number needs letters or digits.'),
+  product: text('Product', 200),
+  batch: text('Batch number', 80).refine((b) => normaliseBatch(b).length > 0, 'A batch number needs letters or digits.'),
 });
 
 // D-57: a batch of the report picked from a linked TrueBatch product names that product (`from`); without it the batch
@@ -48,8 +50,8 @@ export const initialImpactData = z.object({
 export const reportData = z
   .object({
     planned: z.boolean(),
-    title: text(200),
-    description: text(5000),
+    title: text('Title', 200),
+    description: text('Description', 5000),
     // D-61: an OOS report's area is set by the server (the QC laboratory area); any other report chooses one.
     areaId: z.number().int().positive().optional(),
     equipment: z.string().trim().max(200).default(''),
@@ -61,7 +63,7 @@ export const reportData = z
     eventAt: z.string().datetime({ offset: true }),
     products: z.array(reportProduct).max(20),
     noBatch: z.boolean().default(false),
-    immediateAction: text(5000),
+    immediateAction: text('Immediate action', 5000),
     // S12: when the immediate action was taken (optional; never in the future).
     actionTakenAt: z.string().datetime({ offset: true }).nullable().default(null),
     initialImpact: initialImpactData,
@@ -92,7 +94,7 @@ export type ReportData = z.infer<typeof reportData>;
 export const classificationData = z.object({
   classification: z.enum(CLASSIFICATIONS),
   typeId: z.number().int().positive(),
-  impact: text(5000),
+  impact: text('Impact assessment', 5000),
   investigatorId: z.number().int().positive(),
   // D-58: the tick is needed only when a batch of the report was typed by hand (batchCheckOf); see checkClassification.
   productBatchChecked: z.boolean().default(false),
@@ -270,6 +272,7 @@ export const faultTreeData = z.object({
 // DV-07 (P-19): every investigation is signed with a conclusion, minor ones too.
 // Returns the problems and the data to store: a tool that applies is stored as checked (trimmed, known fields
 // only); a tool that does not apply is kept only if it is valid (e.g. from before a reclassification), else dropped.
+export const CONCLUSION_REQUIRED = 'Conclusion: required. Write what the investigation concluded before signing.';
 export type ToolContext = { labOos: boolean; critical: boolean; minor?: boolean };
 type ToolKeys = { kt?: unknown; faultTree?: unknown; isIsNot?: unknown; sixM?: unknown; barriers?: unknown; fmea?: unknown; conclusion?: unknown };
 export function applyContext<T extends ToolKeys>(d: T, ctx: ToolContext): { problems: string[]; data: T } {
@@ -285,7 +288,7 @@ export function applyContext<T extends ToolKeys>(d: T, ctx: ToolContext): { prob
     else if (needed) problems.push(...r.error.issues.map((i) => i.message));
     else delete data[key];
   }
-  if (!String(d.conclusion ?? '').trim()) problems.push('Conclusion: required. Write what the investigation concluded before signing.');
+  if (!String(d.conclusion ?? '').trim()) problems.push(CONCLUSION_REQUIRED);
   return { problems, data };
 }
 export const contextProblems = (d: ToolKeys, ctx: ToolContext) => applyContext(d, ctx).problems;
@@ -313,7 +316,7 @@ export const investigationData = z
     faultTree: z.unknown().optional(),
     // S7 fishbone text of investigations signed before S13; new investigations use sixM.
     fishbone: fishboneData.optional(),
-    rootCause: text(5000),
+    rootCause: text('Root cause', 5000),
     // DV-04 / SchM 1.5(s): the true root cause could not be confirmed; the most likely one is stated.
     mostLikely: z.boolean().default(false),
     humanError: z.boolean().default(false),

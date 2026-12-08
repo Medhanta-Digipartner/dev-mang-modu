@@ -193,6 +193,31 @@ describe('DIVE fixes, other products part 2 (4 Dec 2026)', () => {
     expect(m.json().problems).toEqual(expect.arrayContaining(['Is / Is Not: required.', '6M fishbone: required.', 'Barrier analysis: required.', 'FMEA: required.', 'Conclusion: required. Write what the investigation concluded before signing.']));
   });
 
+  it('P-21: closing a deviation whose investigation was signed without a conclusion (before P-19) says so in plain words', async () => {
+    const short = { fiveWhys: TOOLS.fiveWhys, rootCauseCategory: 'equipment', rootCause: 'Punch worn.', otherBatches: [], noOtherReason: 'Punch used on this batch only.', conclusion: 'Punch replaced.' };
+    const { id } = await file();
+    await classify(id, 'minor');
+    expect((await call(t.app, c.ivo2!, 'POST', `/api/deviations/${id}/investigate`, { data: short, signature: sig('ivo2') })).statusCode).toBe(200);
+    // Stands in for an investigation signed before P-19 (D-72) without a conclusion (test database only).
+    await t.owner`update sections set data = data - 'conclusion' where deviation_id = ${id} and kind = 'investigation'`;
+    const r = await call(t.app, c.qbo2!, 'POST', `/api/deviations/${id}/close`, { data: { summary: 'Punch replaced.', noCapaReason: 'Punch check added already.',
+      finalImpact: { productQuality: 'no', patientSafety: 'no', otherBatches: 'no', notes: 'None.' } }, signature: sig('qbo2') });
+    expect(r.statusCode).toBe(409);
+    expect(r.json().problems).toEqual(['The investigation has no conclusion: the investigator corrects the investigation, adds the conclusion and signs it again.']);
+  });
+
+  it('1.28.40: "Still missing" and refusals name the field in plain words, never "Too small: expected string"', async () => {
+    const { id } = await file();
+    await classify(id, 'minor');
+    const check = await call(t.app, c.ivo2!, 'POST', `/api/deviations/${id}/investigation/check`, { data: { fiveWhys: TOOLS.fiveWhys, rootCauseCategory: 'equipment', rootCause: ' ',
+      otherBatches: [{ product: '', batch: 'B1', outcome: 'not_affected' }], conclusion: 'x' } });
+    expect(check.json().problems).toEqual(expect.arrayContaining(['Root cause: required.', 'Product: required.']));
+    const bad = await call(t.app, c.uso2!, 'POST', '/api/deviations', report({ title: '', immediateAction: '' }));
+    expect(bad.statusCode).toBe(400);
+    expect(JSON.stringify(bad.json())).not.toMatch(/Too small|expected string/);
+    expect(bad.json().problems).toEqual(expect.arrayContaining(['Title: required.', 'Immediate action: required.']));
+  });
+
   it('AS-5: an ASSURE CAPA shows its own due date, its effectiveness due date and the plan owner apart', async () => {
     const { id, number } = await file();
     await t.owner.unsafe(`insert into ${S.qms}.capa_v1 (capa_number, title, status, status_text, source_kind, source_ref, owner_name, due_date,

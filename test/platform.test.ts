@@ -127,7 +127,9 @@ describe('Deviations on a platform database (D-42)', () => {
       'investigation_signed_by', 'investigation_signed_at', 'final_impact', 'classified_by', 'classified_at', 'approved_by', 'approved_at',
       'closed_by', 'closed_at', 'capa_numbers', 'qms_capa_numbers', 'source_ref', 'read_at', 'data_as_of',
       'root_cause_methods', 'five_whys', 'most_likely_cause', 'human_error', 'human_error_justification', 'other_batches', 'no_other_batches_reason', 'conclusion',
-      'initial_impact', 'final_other_batches_affected', 'closure_summary', 'batch_disposition', 'no_capa_reason', 'weak_capa_justification']);
+      'initial_impact', 'final_other_batches_affected', 'closure_summary', 'batch_disposition', 'no_capa_reason', 'weak_capa_justification',
+      'raised_by', 'raised_at', 'raised_by_employee_id', 'classified_by_employee_id', 'investigator_employee_id', 'investigation_signed_by_employee_id',
+      'approved_by_employee_id', 'closed_by_employee_id']);
     expect(platform).toEqual(await columns(standalone.owner, `${schema}_report`, 'deviation_detail_v1'));
     expect((await su`select 1 from pg_views where schemaname = 'report' and viewname = 'deviation_detail_v1'`).length).toBe(1);
   });

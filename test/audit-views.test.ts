@@ -36,10 +36,11 @@ const latestVersion = async (id: number) => {
   const k = (await call(t.app, c.qa1!, 'GET', `/api/capas/${id}`)).json();
   return k.versions[k.versions.length - 1].id as number;
 };
+const emp = async (username: string) => (await t.owner<{ e: string }[]>`select employee_id as e from users where username = ${username}`)[0]!.e;
 const signedAt = async (meaning: string) => (await t.owner<{ at: Date }[]>`select max(signed_at) as at from signatures where meaning = ${meaning}`)[0]!.at;
 
 describe('auditor views (D-71)', () => {
-  it('DV-11: report.deviation_detail_v1 gives one row per deviation with target dates, extensions, people, root cause, signatures and CAPAs', async () => {
+  it('DV-11: report.deviation_detail_v1 gives one row per deviation with target dates, extensions, people (with employee ids), root cause, signatures and CAPAs', async () => {
     const r = await call(t.app, c.us1!, 'POST', '/api/deviations', report({ products: [{ product: 'Metformin 500', batch: 'MET-31' }, { product: 'Metformin 500', batch: 'MET-32' }] }));
     expect(r.statusCode, r.body).toBe(201);
     const { id, number } = r.json() as { id: number; number: string };
@@ -81,11 +82,16 @@ describe('auditor views (D-71)', () => {
       initial_impact: 'Being assessed.', final_other_batches_affected: 'no', closure_summary: 'Tablets rejected.', no_capa_reason: null, weak_capa_justification: null });
     expect(row.investigation_signed_at).toEqual(await signedAt('investigation_complete'));
     expect(row.closed_at).toEqual(await signedAt('closed'));
+    // D-73: who raised it and the platform employee id of each person named (separation of duties).
+    expect(row).toMatchObject({ raised_by: 'US1', raised_by_employee_id: await emp('us1'), classified_by_employee_id: await emp('qa1'),
+      investigator_employee_id: await emp('us2'), investigation_signed_by_employee_id: await emp('us2'), approved_by_employee_id: null,
+      closed_by_employee_id: await emp('qa2') });
+    expect(row.raised_at).toEqual(row.opened_at);
     expect(row.read_at.getTime()).toBeGreaterThanOrEqual(row.data_as_of.getTime());
 
     // A reopened deviation is not closed: no closing signer until it is closed again.
     expect((await call(t.app, c.qa1!, 'POST', `/api/deviations/${id}/reopen`, { reason: 'Customer complaint on MET-31', signature: sig('qa1') })).statusCode).toBe(200);
-    expect(await detail(number)).toMatchObject({ status: 'closure', closed_by: null, closed_at: null });
+    expect(await detail(number)).toMatchObject({ status: 'closure', closed_by: null, closed_at: null, closed_by_employee_id: null });
   });
 
   it('DV-08: a minor deviation closed without a CAPA shows QA\'s reason; no other batch checked shows why', async () => {
@@ -107,7 +113,8 @@ describe('auditor views (D-71)', () => {
     const d = (await call(t.app, c.qa1!, 'GET', `/api/deviations/${id}`)).json();
     expect((await call(t.app, c.qa2!, 'POST', `/api/deviations/${id}/approve`, { ...sig('qa2'), contentHash: d.approvalHash })).statusCode).toBe(200);
     const row = await detail(number);
-    expect(row).toMatchObject({ planned: true, status: 'investigation', approved_by: 'QA2' });
+    expect(row).toMatchObject({ planned: true, status: 'investigation', approved_by: 'QA2', approved_by_employee_id: await emp('qa2'),
+      investigation_signed_by_employee_id: null, closed_by_employee_id: null });
     expect(row.approved_at).toEqual(await signedAt('approved'));
   });
 
