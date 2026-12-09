@@ -114,7 +114,8 @@ describe('Deviations on a platform database (D-42)', () => {
     const schema = (await standalone.owner<{ s: string }[]>`select current_schema() as s`)[0]!.s;
     const platform = await columns(su, 'report', 'deviation_v1');
     expect(platform.map((c) => c.name)).toEqual(['number', 'status', 'classification', 'opened_at', 'closed_at',
-      'product', 'batch', 'batch_norm', 'outcome', 'read_at', 'data_as_of', 'title', 'source_ref']);   // title, source_ref: D-50
+      'product', 'batch', 'batch_norm', 'outcome', 'read_at', 'data_as_of', 'title', 'source_ref',   // title, source_ref: D-50
+      'equipment_code', 'equipment_name', 'equipment_not_listed']);   // D-74
     expect(platform).toEqual(await columns(standalone.owner, `${schema}_report`, 'deviation_v1'));
     expect((await su`select 1 from pg_views where schemaname = 'report' and viewname = 'deviation_v1'`).length).toBe(1);
   });
@@ -129,7 +130,7 @@ describe('Deviations on a platform database (D-42)', () => {
       'root_cause_methods', 'five_whys', 'most_likely_cause', 'human_error', 'human_error_justification', 'other_batches', 'no_other_batches_reason', 'conclusion',
       'initial_impact', 'final_other_batches_affected', 'closure_summary', 'batch_disposition', 'no_capa_reason', 'weak_capa_justification',
       'raised_by', 'raised_at', 'raised_by_employee_id', 'classified_by_employee_id', 'investigator_employee_id', 'investigation_signed_by_employee_id',
-      'approved_by_employee_id', 'closed_by_employee_id']);
+      'approved_by_employee_id', 'closed_by_employee_id', 'equipment_code', 'equipment_name', 'equipment_not_listed']);   // D-74
     expect(platform).toEqual(await columns(standalone.owner, `${schema}_report`, 'deviation_detail_v1'));
     expect((await su`select 1 from pg_views where schemaname = 'report' and viewname = 'deviation_detail_v1'`).length).toBe(1);
   });

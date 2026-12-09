@@ -94,6 +94,23 @@ describe('auditor views (D-71)', () => {
     expect(await detail(number)).toMatchObject({ status: 'closure', closed_by: null, closed_at: null, closed_by_employee_id: null });
   });
 
+  it('D-74: deviation_v1 and deviation_detail_v1 give the equipment of the report at their end (code picked, name typed, or none)', async () => {
+    const picked = (await call(t.app, c.us1!, 'POST', '/api/deviations', report({ equipment: 'EQ-BLD-01' }))).json() as { number: string };
+    const typed = (await call(t.app, c.us1!, 'POST', '/api/deviations', report({ equipment: 'Old sifter in the corridor', equipmentNotListed: true }))).json() as { number: string };
+    const none = (await call(t.app, c.us1!, 'POST', '/api/deviations', report())).json() as { number: string };
+    const dv = async (n: string) => t.owner.unsafe(`select * from ${schema}_report.deviation_v1 where number = $1`, [n]);
+    expect(await dv(picked.number)).toHaveLength(1);
+    expect((await dv(picked.number))[0]).toMatchObject({ batch: 'MET-31', equipment_code: 'EQ-BLD-01', equipment_not_listed: false });
+    expect(await detail(picked.number)).toMatchObject({ equipment_code: 'EQ-BLD-01', equipment_not_listed: false });
+    expect((await dv(typed.number))[0]).toMatchObject({ equipment_code: null, equipment_name: 'Old sifter in the corridor', equipment_not_listed: true });
+    expect(await detail(typed.number)).toMatchObject({ equipment_code: null, equipment_name: 'Old sifter in the corridor', equipment_not_listed: true });
+    expect((await dv(none.number))[0]).toMatchObject({ equipment_code: null, equipment_name: null, equipment_not_listed: false });
+    // Columns added at the end: the earlier ones keep their places.
+    const cols = (await t.owner.unsafe(`select column_name as c from information_schema.columns where table_schema = $1 and table_name = 'deviation_v1' order by ordinal_position`, [`${schema}_report`])).map((r) => r.c);
+    expect(cols.slice(0, 13)).toEqual(['number', 'status', 'classification', 'opened_at', 'closed_at', 'product', 'batch', 'batch_norm', 'outcome', 'read_at', 'data_as_of', 'title', 'source_ref']);
+    expect(cols.slice(13)).toEqual(['equipment_code', 'equipment_name', 'equipment_not_listed']);
+  });
+
   it('DV-08: a minor deviation closed without a CAPA shows QA\'s reason; no other batch checked shows why', async () => {
     const r = await call(t.app, c.us1!, 'POST', '/api/deviations', report({ title: 'Label smudge' }));
     const { id, number } = r.json() as { id: number; number: string };
